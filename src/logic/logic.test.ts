@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest';
+import { computeAlerts, customerBalance } from './alerts';
+import { computeDrawerSummary, eserviceDrawerDelta, expectedDrawerCash } from './cash';
+import { buildMarketList } from './marketList';
+import { calcChange, cartTotals, unitPrice } from './pricing';
+import { computeReport } from './reports';
+import {
+  createEmptyState,
+  opAddEService,
+  opAddExpense,
+  opAddUser,
+  opAddUtangEntry,
+  opCheckout,
+  opCompleteOnboarding,
+  opOpenCashSession,
+  opParseAndValidateBackup,
+  opSaveCustomer,
+  opSaveProduct,
+  opVoidSale,
+  UnauthorizedError,
+} from './storeOps';
+
+describe('pricing', () => {
+  it('applies highest qualifying wholesale tier', () => {
+    const tiers = [
+      { minQty: 6, price: 18 },
+      { minQty: 12, price: 16.5 },
+    ];
+    expect(unitPrice(20, tiers, 1)).toBe(20);
+    expect(unitPrice(20, tiers, 5)).toBe(20);
+    expect(unitPrice(20, tiers, 6)).toBe(18);
+    expect(unitPrice(20, tiers, 12)).toBe(16.5);
+  });
+
+  it('computes cart totals, clamps discount, and calculates change', () => {
+    const lines = [
+      {
+        productId: 1,
+        name: 'Coke',
+        qty: 3,
+        unitPrice: 15,
+        unitCost: 11,
+        retailPrice: 15,
+        tiers: [],
+        availableStock: 10,
+      },
+      {
+        productId: 2,
+        name: 'Noodles',
+        qty: 2,
+        unitPrice: 14,
+        unitCost: 10,
+        retailPrice: 14,
+        tiers: [],
+        availableStock: 10,
+      },
+    ];
+    expect(cartTotals(lines, 5)).toEqual({
+      subtotal: 73,
+      discount: 5,
+      total: 68,
+      costTotal: 53,
+    });
+    expect(calcChange(68, 100)).toBe(32);
+    expect(calcChange(68, 50)).toBe(0);
+    expect(cartTotals(lines, 999).total).toBe(0);
+  });
+});
+
+describe('cash drawer math', () => {
+  it('calculates eservice deltas accurately', () => {
+    expect(eserviceDrawerDelta('gcash_in', 500, 10)).toBe(510);
+    expect(eserviceDrawerDelta('gcash_out', 500, 10)).toBe(-490);
+    expect(eserviceDrawerDelta('eload', 50, 3)).toBe(53);
+    expect(eserviceDrawerDelta('bills', 1200, 20)).toBe(1220);
+  });
+
+  it('aggregates expected drawer cash', () => {
+    expect(
+      expectedDrawerCash({
+        openingCash: 1000,
+        cashSales: 850.5,
+        cashUtangPayments: 200,
+        eserviceDelta: 20,
+        expenses: 150.25,
+        manualIn: 100,
+        manualOut: 50,
+      }),
+    ).toBe(1970.25);
+  });
+});
+
+describe('market list and alerts', () => {
+  it('flags low stock and computes suggested qty/cost', () => {
+    const list = buildMarketList([
+      {
+        id: 1,
+        branchId: 1,
+        name: 'Sardines',
+        barcode: '',
+        categoryId: null,
+        unit: 'can',
+        cost: 20,
+        price: 25,
+        stock: 3,
+        reorderLevel: 5,
+        expiryDate: null,
+        active: true,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+      {
+        id: 2,
+        branchId: 1,
+        name: 'Candy',
+        barcode: '',
+        categoryId: null,
+        unit: 'pc',
+        cost: 1,
+        price: 2,
+        stock: 0,
+        reorderLevel: 0,
+        expiryDate: null,
+        active: true,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+    ]);
+    expect(list).toHaveLength(1);
+    expect(list[0].suggestedQty).toBe(7);
+    expect(list[0].estimatedCost).toBe(140);
+  });
+
+  it('computes low stock, expiring, and overdue utang alerts', () => {
+    const alerts = computeAlerts({
+      products: [
+        {
+          id: 1,
+          branchId: 1,
+          name: 'Milk',
+          barcode: '',
+          categoryId: null,
+          unit: 'pack',
+          cost: 30,
+          price: 40,
+          stock: 2,
+          reorderLevel: 3,
+          expiryDate: '2026-06-15',
+          active: true,
+          createdAt: '2026-01-01',
+          tiers: [],
+        },
+      ],
+      customers: [{ id: 10, branchId: 1, name: 'Ate Nena', phone: '', creditLimit: null }],
+      entries: [
+        {
+          id: 1,
+          branchId: 1,
+          customerId: 10,
+          createdAt: '2026-05-01',
+          type: 'charge',
+          amount: 150,
+          saleId: null,
+          dueDate: '2026-06-01',
+          note: '',
+        },
+      ],
+      expiryWarnDays: 7,
+      now: new Date(2026, 5, 10),
+    });
+    expect(alerts.totalCount).toBe(3);
+    expect(alerts.summaryText).toBe('1 low stock · 1 expiring · 1 utang overdue');
+  });
+});
+
+describe('full store workflow', () => {
+  it('handles onboarding, checkout, utang, void, drawer, reports, role guards, and backup', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Aling Rosa Store',
+      branchName: 'Main',
+      ownerName: 'Rosa',
+      pin: '1234',
+    });
+
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Coke Mismo',
+      barcode: '4801981110011',
+      cost: 11,
+      price: 15,
+      stock: 20,
+      reorderLevel: 5,
+      tiers: [{ minQty: 6, price: 13 }],
+    });
+
+    const s3 = opOpenCashSession(s2, owner, 500);
+    const prod = s3.products[0];
+    const wp = unitPrice(prod.price, prod.tiers, 6);
+    expect(wp).toBe(13);
+
+    const { state: s4 } = opCheckout(s3, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: prod.name,
+          qty: 6,
+          unitPrice: wp,
+          unitCost: prod.cost,
+          retailPrice: prod.price,
+          tiers: prod.tiers,
+          availableStock: prod.stock,
+        },
+      ],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 100,
+    });
+    expect(s4.products[0].stock).toBe(14);
+
+    const { state: s5, id: cid } = opSaveCustomer(s4, { name: 'Mang Juan', creditLimit: 200 });
+    const { state: s6, sale: utangSale } = opCheckout(s5, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: prod.name,
+          qty: 2,
+          unitPrice: 15,
+          unitCost: 11,
+          retailPrice: 15,
+          tiers: [],
+          availableStock: 14,
+        },
+      ],
+      paymentMethod: 'utang',
+      discount: 0,
+      cashReceived: 0,
+      customerId: cid,
+    });
+    expect(s6.products[0].stock).toBe(12);
+    expect(customerBalance(cid, s6.utangEntries)).toBe(30);
+
+    // Voiding restores stock and zeroes balance
+    const s7 = opVoidSale(s6, owner, utangSale.id);
+    expect(s7.products[0].stock).toBe(14);
+    expect(customerBalance(cid, s7.utangEntries)).toBe(0);
+
+    // Manual utang payment + eservice + expense
+    const s8 = opAddUtangEntry(s7, { customerId: cid, type: 'payment', amount: 20 });
+    const s9 = opAddEService(s8, owner, {
+      kind: 'gcash_in',
+      amount: 100,
+      fee: 10,
+      cashReceived: 110,
+    });
+    const s10 = opAddExpense(s9, owner, { category: 'Utilities', amount: 25 });
+
+    const drawer = computeDrawerSummary(s10, s10.settings.activeBranchId);
+    // 500 open + 78 cashSale + 20 utangPay + 110 gcash_in - 25 expense = 683
+    expect(drawer.expected).toBe(683);
+
+    const rep = computeReport(
+      s10,
+      s10.settings.activeBranchId,
+      '2020-01-01T00:00:00.000Z',
+      '2099-01-01T00:00:00.000Z',
+    );
+    expect(rep.saleCount).toBe(1); // voided excluded
+    expect(rep.revenue).toBe(78);
+    expect(rep.grossProfit).toBe(12);
+    expect(rep.eserviceFees).toBe(10);
+    expect(rep.netProfit).toBe(-3); // 12 + 10 - 25
+
+    // Cashier guard check
+    const s11 = opAddUser(s10, owner, { name: 'Ben', role: 'cashier', pin: '0000' });
+    const cashier = s11.users.find((u) => u.name === 'Ben')!;
+    expect(() => opVoidSale(s11, cashier, s11.sales[0].id)).toThrow(UnauthorizedError);
+    expect(() =>
+      opSaveProduct(s11, cashier, { name: 'X', cost: 1, price: 2, stock: 1 }),
+    ).toThrow(UnauthorizedError);
+
+    // Backup round-trip validation
+    const json = JSON.stringify(s11);
+    const parsed = opParseAndValidateBackup(json);
+    expect(parsed.products).toHaveLength(1);
+    expect(() => opParseAndValidateBackup('{"foo":"bar"}')).toThrow();
+  });
+});

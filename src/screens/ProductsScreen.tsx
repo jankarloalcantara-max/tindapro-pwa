@@ -1,0 +1,512 @@
+import { ArrowLeft, Package, Plus, ScanLine, Trash2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
+import { useStore } from '../store/StoreContext';
+import { Product, StockMoveReason, WholesaleTier } from '../types';
+import { fmtDateTime, fmtQty, peso } from '../utils/format';
+
+export function ProductsScreen({
+  onBack,
+  onToast,
+}: {
+  onBack: () => void;
+  onToast: (msg: string) => void;
+}) {
+  const { state, branchProducts, isOwner, saveProduct, adjustStock, addCategory } = useStore();
+  const [search, setSearch] = useState('');
+  const [scannerTarget, setScannerTarget] = useState<'filter' | 'form' | null>(null);
+  const [editing, setEditing] = useState<Product | 'new' | null>(null);
+  const [stockProd, setStockProd] = useState<Product | null>(null);
+
+  // Product form fields
+  const [name, setName] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [categoryId, setCategoryId] = useState<number | ''>('');
+  const [unit, setUnit] = useState('pc');
+  const [cost, setCost] = useState('');
+  const [price, setPrice] = useState('');
+  const [stock, setStock] = useState('0');
+  const [reorder, setReorder] = useState('0');
+  const [expiry, setExpiry] = useState('');
+  const [active, setActive] = useState(true);
+  const [tiers, setTiers] = useState<WholesaleTier[]>([]);
+  const [newTierQty, setNewTierQty] = useState('');
+  const [newTierPrice, setNewTierPrice] = useState('');
+  const [newCatName, setNewCatName] = useState('');
+
+  // Stock move dialog
+  const [moveReason, setMoveReason] = useState<Extract<StockMoveReason, 'restock' | 'adjust' | 'loss'>>('restock');
+  const [moveQty, setMoveQty] = useState('');
+  const [moveCost, setMoveCost] = useState('');
+  const [moveNote, setMoveNote] = useState('');
+
+  const catMap = useMemo(
+    () => new Map(state.categories.map((c) => [c.id, c.name])),
+    [state.categories],
+  );
+
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return branchProducts.filter(
+      (p) =>
+        !q || p.name.toLowerCase().includes(q) || p.barcode.toLowerCase().includes(q),
+    );
+  }, [branchProducts, search]);
+
+  function openForm(p: Product | 'new') {
+    setEditing(p);
+    if (p === 'new') {
+      setName('');
+      setBarcode('');
+      setCategoryId('');
+      setUnit('pc');
+      setCost('');
+      setPrice('');
+      setStock('0');
+      setReorder('0');
+      setExpiry('');
+      setActive(true);
+      setTiers([]);
+    } else {
+      setName(p.name);
+      setBarcode(p.barcode);
+      setCategoryId(p.categoryId ?? '');
+      setUnit(p.unit);
+      setCost(p.cost.toFixed(2));
+      setPrice(p.price.toFixed(2));
+      setStock(fmtQty(p.stock));
+      setReorder(fmtQty(p.reorderLevel));
+      setExpiry(p.expiryDate ?? '');
+      setActive(p.active);
+      setTiers([...p.tiers]);
+    }
+  }
+
+  function submitProduct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    saveProduct({
+      id: editing && editing !== 'new' ? editing.id : undefined,
+      name,
+      barcode,
+      categoryId: categoryId === '' ? null : Number(categoryId),
+      unit,
+      cost: Number.parseFloat(cost) || 0,
+      price: Number.parseFloat(price) || 0,
+      stock: Number.parseFloat(stock) || 0,
+      reorderLevel: Number.parseFloat(reorder) || 0,
+      expiryDate: expiry || null,
+      active,
+      tiers,
+    });
+    setEditing(null);
+    onToast('Product saved');
+  }
+
+  function submitMove(e: React.FormEvent) {
+    e.preventDefault();
+    if (!stockProd) return;
+    let delta = Number.parseFloat(moveQty) || 0;
+    if (delta === 0) return;
+    if (moveReason === 'loss' && delta > 0) delta = -delta;
+    if (moveReason === 'restock' && delta < 0) delta = -delta;
+    adjustStock({
+      productId: stockProd.id,
+      qtyDelta: delta,
+      reason: moveReason,
+      unitCost: moveReason === 'restock' ? Number.parseFloat(moveCost) || stockProd.cost : undefined,
+      note: moveNote,
+    });
+    setMoveQty('');
+    setMoveNote('');
+    onToast('Stock updated');
+  }
+
+  const liveStockProd = stockProd
+    ? branchProducts.find((p) => p.id === stockProd.id) ?? stockProd
+    : null;
+  const moves = liveStockProd
+    ? state.stockMoves
+        .filter((m) => m.productId === liveStockProd.id)
+        .sort((a, b) => b.id - a.id)
+    : [];
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <button className="icon-btn" onClick={onBack} aria-label="Back">
+          <ArrowLeft size={22} />
+        </button>
+        <div className="topbar-title">
+          <h1>Products &amp; Inventory</h1>
+        </div>
+        <button
+          className="icon-btn"
+          onClick={() => setScannerTarget('filter')}
+          aria-label="Scan"
+        >
+          <ScanLine size={22} />
+        </button>
+      </header>
+
+      <main className="page-body" style={{ paddingBottom: 88 }}>
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search name or barcode..."
+          style={{ marginBottom: 10 }}
+        />
+
+        {list.length === 0 ? (
+          <div className="empty-state">No products yet.</div>
+        ) : (
+          <div>
+            {list.map((p) => {
+              const low = p.reorderLevel > 0 && p.stock <= p.reorderLevel;
+              return (
+                <div className="list-item" key={p.id}>
+                  <button
+                    className="list-main"
+                    style={{ textAlign: 'left', padding: 0 }}
+                    onClick={() => isOwner && openForm(p)}
+                  >
+                    <div className={`list-title${p.active ? '' : ' strike'}`}>{p.name}</div>
+                    <div className="list-sub">
+                      {[
+                        p.categoryId ? catMap.get(p.categoryId) : '',
+                        `Stock: ${fmtQty(p.stock)} ${p.unit}`,
+                        isOwner ? `Cost: ${peso(p.cost)}` : '',
+                        p.expiryDate ? `Exp: ${p.expiryDate}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </button>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700 }}>{peso(p.price)}</div>
+                    {low && (
+                      <div className="text-danger" style={{ fontSize: 10, fontWeight: 800 }}>
+                        LOW
+                      </div>
+                    )}
+                  </div>
+                  {isOwner && (
+                    <button
+                      className="icon-btn icon-btn-dark"
+                      onClick={() => {
+                        setStockProd(p);
+                        setMoveCost(p.cost.toFixed(2));
+                      }}
+                      aria-label="Stock"
+                    >
+                      <Package size={20} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {isOwner && (
+        <button className="fab" onClick={() => openForm('new')}>
+          <Plus size={20} /> Add Product
+        </button>
+      )}
+
+      {scannerTarget && (
+        <BarcodeScannerModal
+          onScan={(code) => {
+            if (scannerTarget === 'filter') setSearch(code);
+            else setBarcode(code);
+            setScannerTarget(null);
+          }}
+          onClose={() => setScannerTarget(null)}
+        />
+      )}
+
+      {editing && (
+        <div className="modal-backdrop" onClick={() => setEditing(null)}>
+          <form
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={submitProduct}
+          >
+            <div className="modal-header">
+              <h2>{editing === 'new' ? 'Add Product' : 'Edit Product'}</h2>
+              <button
+                type="button"
+                className="icon-btn icon-btn-dark"
+                onClick={() => setEditing(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="field">
+              <label>Product Name</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label>Barcode (optional)</label>
+              <div className="row">
+                <input value={barcode} onChange={(e) => setBarcode(e.target.value)} />
+                <button
+                  type="button"
+                  className="btn btn-tonal"
+                  onClick={() => setScannerTarget('form')}
+                >
+                  <ScanLine size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="field">
+              <label>Category</label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : '')}
+              >
+                <option value="">None</option>
+                {state.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.parentId ? `${catMap.get(c.parentId) ?? ''} › ${c.name}` : c.name}
+                  </option>
+                ))}
+              </select>
+              <div className="row" style={{ marginTop: 6 }}>
+                <input
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="New category name..."
+                />
+                <button
+                  type="button"
+                  className="btn btn-tonal"
+                  onClick={() => {
+                    if (!newCatName.trim()) return;
+                    const id = addCategory(
+                      newCatName,
+                      categoryId === '' ? null : Number(categoryId),
+                    );
+                    setCategoryId(id);
+                    setNewCatName('');
+                  }}
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="field">
+                <label>Cost (₱)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={cost}
+                  onChange={(e) => setCost(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Selling Price (₱)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.7fr', gap: 8 }}>
+              <div className="field">
+                <label>Stock</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Reorder At</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={reorder}
+                  onChange={(e) => setReorder(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Unit</label>
+                <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+              </div>
+            </div>
+            <div className="field">
+              <label>Expiry Date (optional)</label>
+              <input type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            </div>
+
+            <div className="field">
+              <label>Wholesale Tiers</label>
+              {tiers.map((t, i) => (
+                <div className="row-between" key={i} style={{ marginBottom: 4 }}>
+                  <span>
+                    {fmtQty(t.minQty)}+ {unit} → {peso(t.price)} each
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-dark"
+                    onClick={() => setTiers((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              <div className="row">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  placeholder="Min qty"
+                  value={newTierQty}
+                  onChange={(e) => setNewTierQty(e.target.value)}
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Unit ₱"
+                  value={newTierPrice}
+                  onChange={(e) => setNewTierPrice(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-tonal"
+                  onClick={() => {
+                    const q = Number.parseFloat(newTierQty) || 0;
+                    const pr = Number.parseFloat(newTierPrice) || -1;
+                    if (q > 0 && pr >= 0) {
+                      setTiers((prev) =>
+                        [...prev, { minQty: q, price: pr }].sort((a, b) => a.minQty - b.minQty),
+                      );
+                      setNewTierQty('');
+                      setNewTierPrice('');
+                    }
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            <label className="row" style={{ marginBottom: 14, fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={(e) => setActive(e.target.checked)}
+                style={{ width: 20, height: 20 }}
+              />
+              Active (shown in POS)
+            </label>
+
+            <button type="submit" className="btn btn-primary btn-block">
+              Save Product
+            </button>
+          </form>
+        </div>
+      )}
+
+      {liveStockProd && (
+        <div className="modal-backdrop" onClick={() => setStockProd(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{liveStockProd.name}</h2>
+              <button className="icon-btn icon-btn-dark" onClick={() => setStockProd(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ textAlign: 'center', marginBottom: 12 }}>
+              <div style={{ fontSize: 28, fontWeight: 800 }}>
+                {fmtQty(liveStockProd.stock)} {liveStockProd.unit}
+              </div>
+              <div className="text-muted">Unit cost: {peso(liveStockProd.cost)}</div>
+            </div>
+
+            <form onSubmit={submitMove} className="card" style={{ background: '#f4f7f4' }}>
+              <div className="seg-group">
+                {(['restock', 'adjust', 'loss'] as const).map((r) => (
+                  <button
+                    type="button"
+                    key={r}
+                    className={`seg-btn${moveReason === r ? ' active' : ''}`}
+                    onClick={() => setMoveReason(r)}
+                  >
+                    {r === 'restock' ? 'Restock' : r === 'adjust' ? 'Adjust' : 'Loss'}
+                  </button>
+                ))}
+              </div>
+              <div className="field-row">
+                <div className="field">
+                  <label>{moveReason === 'adjust' ? 'Delta (+/-)' : 'Qty'}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={moveQty}
+                    onChange={(e) => setMoveQty(e.target.value)}
+                    required
+                  />
+                </div>
+                {moveReason === 'restock' && (
+                  <div className="field">
+                    <label>Unit Cost (₱)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={moveCost}
+                      onChange={(e) => setMoveCost(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="field">
+                <label>Note (optional)</label>
+                <input value={moveNote} onChange={(e) => setMoveNote(e.target.value)} />
+              </div>
+              <button type="submit" className="btn btn-primary btn-block">
+                Apply Stock Update
+              </button>
+            </form>
+
+            <div className="section-label">History</div>
+            {moves.length === 0 ? (
+              <div className="text-muted" style={{ fontSize: 13 }}>
+                No stock movements yet.
+              </div>
+            ) : (
+              moves.map((m) => (
+                <div className="row-between" key={m.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>
+                      {m.qtyDelta >= 0 ? '+' : ''}
+                      {fmtQty(m.qtyDelta)} ({m.reason})
+                    </div>
+                    <div className="list-sub">
+                      {fmtDateTime(m.createdAt)}
+                      {m.note ? ` · ${m.note}` : ''}
+                    </div>
+                  </div>
+                  <span>{peso(m.unitCost)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

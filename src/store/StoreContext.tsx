@@ -1,0 +1,415 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { loadStoreState, requestPersistentStorage, saveStoreState } from '../db/storage';
+import { computeAlerts, customerBalance, isCustomerOverdue, StoreAlerts } from '../logic/alerts';
+import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
+import { buildMarketList, MarketListItem } from '../logic/marketList';
+import { computeReport, ReportData } from '../logic/reports';
+import {
+  createEmptyState,
+  opAddBranch,
+  opAddCashMovement,
+  opAddCategory,
+  opAddEService,
+  opAddExpense,
+  opAddUser,
+  opAddUtangEntry,
+  opAdjustStock,
+  opCheckout,
+  opCloseCashSession,
+  opCompleteOnboarding,
+  opOpenCashSession,
+  opParseAndValidateBackup,
+  opRenameBranch,
+  opSaveCustomer,
+  opSaveProduct,
+  opSwitchBranch,
+  opUpdateSettings,
+  opUpdateUser,
+  opVoidSale,
+} from '../logic/storeOps';
+import {
+  Branch,
+  CartLine,
+  CashMovementType,
+  Customer,
+  EServiceKind,
+  PaymentMethod,
+  Product,
+  Sale,
+  StaffUser,
+  StockMoveReason,
+  StoreState,
+  UserRole,
+  UtangEntryType,
+  WholesaleTier,
+} from '../types';
+import { dayKey, hashPin, round2 } from '../utils/format';
+
+export interface CustomerView extends Customer {
+  balance: number;
+  overdue: boolean;
+}
+
+interface StoreContextValue {
+  ready: boolean;
+  state: StoreState;
+  needsOnboarding: boolean;
+  locked: boolean;
+  currentUser: StaffUser | null;
+  isOwner: boolean;
+  activeBranch: Branch | null;
+  branchId: number;
+  branchProducts: Product[];
+  branchCustomers: CustomerView[];
+  totalUtangOutstanding: number;
+  alerts: StoreAlerts;
+  marketList: MarketListItem[];
+  drawerSummary: DrawerSummary;
+  todayStats: { revenue: number; profit: number; count: number };
+
+  completeOnboarding: (p: {
+    storeName: string;
+    branchName: string;
+    ownerName: string;
+    pin: string;
+  }) => Promise<void>;
+  loginWithPin: (user: StaffUser, pin: string) => boolean;
+  lock: () => void;
+  logout: () => void;
+
+  addCategory: (name: string, parentId?: number | null) => number;
+  saveProduct: (p: {
+    id?: number;
+    name: string;
+    barcode?: string;
+    categoryId?: number | null;
+    unit?: string;
+    cost: number;
+    price: number;
+    stock: number;
+    reorderLevel?: number;
+    expiryDate?: string | null;
+    active?: boolean;
+    tiers?: WholesaleTier[];
+  }) => number;
+  adjustStock: (p: {
+    productId: number;
+    qtyDelta: number;
+    reason: Extract<StockMoveReason, 'restock' | 'adjust' | 'loss'>;
+    unitCost?: number;
+    note?: string;
+  }) => void;
+  findByBarcode: (code: string) => Product | null;
+
+  checkout: (p: {
+    cart: CartLine[];
+    paymentMethod: PaymentMethod;
+    discount: number;
+    cashReceived: number;
+    customerId?: number | null;
+    dueDate?: string | null;
+  }) => Sale;
+  voidSale: (saleId: number) => void;
+
+  saveCustomer: (p: {
+    id?: number;
+    name: string;
+    phone?: string;
+    creditLimit?: number | null;
+  }) => number;
+  addUtangEntry: (p: {
+    customerId: number;
+    type: UtangEntryType;
+    amount: number;
+    dueDate?: string | null;
+    note?: string;
+  }) => void;
+
+  addEService: (p: {
+    kind: EServiceKind;
+    amount: number;
+    fee: number;
+    cashReceived: number;
+    reference?: string;
+    note?: string;
+  }) => void;
+  addExpense: (p: { category: string; amount: number; note?: string }) => void;
+
+  openCashSession: (openingCash: number) => void;
+  closeCashSession: (sessionId: number, countedCash: number) => void;
+  addCashMovement: (p: { type: CashMovementType; amount: number; note?: string }) => void;
+
+  getReport: (fromIso: string, toIso: string) => ReportData;
+
+  addBranch: (name: string, address?: string) => void;
+  renameBranch: (id: number, name: string, address?: string) => void;
+  switchBranch: (branchId: number) => void;
+  addUser: (p: { name: string; role: UserRole; pin: string }) => void;
+  updateUser: (p: {
+    id: number;
+    name: string;
+    role: UserRole;
+    active: boolean;
+    newPin?: string;
+  }) => void;
+  updateSettings: (patch: Partial<StoreState['settings']>) => void;
+
+  exportBackupJson: () => string;
+  restoreBackupJson: (jsonText: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<StoreState>(() => createEmptyState());
+  const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
+  const [locked, setLocked] = useState(false);
+  const hiddenAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadStoreState()
+      .then((loaded) => {
+        if (!active) return;
+        setState(loaded);
+        const onboarded = loaded.branches.length > 0 && loaded.users.length > 0;
+        setLocked(onboarded && loaded.settings.lockEnabled);
+        setReady(true);
+        void requestPersistentStorage();
+      })
+      .catch(() => {
+        if (!active) return;
+        setReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Auto-lock when returning from background after >60s.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        const hid = hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (
+          hid !== null &&
+          Date.now() - hid > 60_000 &&
+          state.branches.length > 0 &&
+          state.settings.lockEnabled
+        ) {
+          setLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [state.branches.length, state.settings.lockEnabled]);
+
+  const commit = useCallback((next: StoreState) => {
+    setState(next);
+    void saveStoreState(next);
+  }, []);
+
+  const needsOnboarding = state.branches.length === 0 || state.users.length === 0;
+  const activeBranch = useMemo(
+    () =>
+      state.branches.find((b) => b.id === state.settings.activeBranchId) ??
+      state.branches[0] ??
+      null,
+    [state.branches, state.settings.activeBranchId],
+  );
+  const branchId = activeBranch?.id ?? 0;
+
+  const branchProducts = useMemo(
+    () =>
+      state.products
+        .filter((p) => p.branchId === branchId)
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())),
+    [state.products, branchId],
+  );
+
+  const branchUtang = useMemo(
+    () => state.utangEntries.filter((e) => e.branchId === branchId),
+    [state.utangEntries, branchId],
+  );
+
+  const branchCustomers: CustomerView[] = useMemo(() => {
+    const today = dayKey(new Date());
+    return state.customers
+      .filter((c) => c.branchId === branchId)
+      .map((c) => ({
+        ...c,
+        balance: customerBalance(c.id, branchUtang),
+        overdue: isCustomerOverdue(c.id, branchUtang, today),
+      }))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  }, [state.customers, branchId, branchUtang]);
+
+  const totalUtangOutstanding = useMemo(
+    () =>
+      round2(
+        branchCustomers.filter((c) => c.balance > 0).reduce((s, c) => s + c.balance, 0),
+      ),
+    [branchCustomers],
+  );
+
+  const alerts = useMemo(
+    () =>
+      computeAlerts({
+        products: branchProducts,
+        customers: state.customers.filter((c) => c.branchId === branchId),
+        entries: branchUtang,
+        expiryWarnDays: state.settings.expiryWarnDays,
+      }),
+    [branchProducts, state.customers, branchId, branchUtang, state.settings.expiryWarnDays],
+  );
+
+  const marketList = useMemo(() => buildMarketList(branchProducts), [branchProducts]);
+  const drawerSummary = useMemo(() => computeDrawerSummary(state, branchId), [state, branchId]);
+
+  const todayStats = useMemo(() => {
+    const now = new Date();
+    const startIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    const todaySales = state.sales.filter(
+      (s) => s.branchId === branchId && !s.voided && s.createdAt >= startIso,
+    );
+    const revenue = round2(todaySales.reduce((acc, s) => acc + s.total, 0));
+    const profit = round2(todaySales.reduce((acc, s) => acc + (s.total - s.costTotal), 0));
+    return { revenue, profit, count: todaySales.length };
+  }, [state.sales, branchId]);
+
+  const value: StoreContextValue = {
+    ready,
+    state,
+    needsOnboarding,
+    locked,
+    currentUser,
+    isOwner: currentUser?.role === 'owner',
+    activeBranch,
+    branchId,
+    branchProducts,
+    branchCustomers,
+    totalUtangOutstanding,
+    alerts,
+    marketList,
+    drawerSummary,
+    todayStats,
+
+    completeOnboarding: async (p) => {
+      const { state: next, user } = opCompleteOnboarding(state, p);
+      commit(next);
+      setCurrentUser(user);
+      setLocked(false);
+    },
+    loginWithPin: (user, pin) => {
+      if (!user.active || user.pinHash !== hashPin(pin.trim())) return false;
+      setCurrentUser(user);
+      setLocked(false);
+      return true;
+    },
+    lock: () => {
+      if (!needsOnboarding && state.settings.lockEnabled) setLocked(true);
+    },
+    logout: () => {
+      setCurrentUser(null);
+      setLocked(true);
+    },
+
+    addCategory: (name, parentId = null) => {
+      const { state: next, id } = opAddCategory(state, currentUser, name, parentId);
+      commit(next);
+      return id;
+    },
+    saveProduct: (p) => {
+      const { state: next, id } = opSaveProduct(state, currentUser, p);
+      commit(next);
+      return id;
+    },
+    adjustStock: (p) => commit(opAdjustStock(state, currentUser, p)),
+    findByBarcode: (code) => {
+      const clean = code.trim();
+      if (!clean) return null;
+      return branchProducts.find((p) => p.active && p.barcode === clean) ?? null;
+    },
+
+    checkout: (p) => {
+      if (!currentUser) throw new Error('Not signed in');
+      const { state: next, sale } = opCheckout(state, currentUser, p);
+      commit(next);
+      return sale;
+    },
+    voidSale: (saleId) => commit(opVoidSale(state, currentUser, saleId)),
+
+    saveCustomer: (p) => {
+      const { state: next, id } = opSaveCustomer(state, p);
+      commit(next);
+      return id;
+    },
+    addUtangEntry: (p) => commit(opAddUtangEntry(state, p)),
+
+    addEService: (p) => {
+      if (!currentUser) return;
+      commit(opAddEService(state, currentUser, p));
+    },
+    addExpense: (p) => {
+      if (!currentUser) return;
+      commit(opAddExpense(state, currentUser, p));
+    },
+
+    openCashSession: (openingCash) => {
+      if (!currentUser) return;
+      commit(opOpenCashSession(state, currentUser, openingCash));
+    },
+    closeCashSession: (sessionId, countedCash) =>
+      commit(opCloseCashSession(state, sessionId, countedCash)),
+    addCashMovement: (p) => commit(opAddCashMovement(state, p)),
+
+    getReport: (fromIso, toIso) => computeReport(state, branchId, fromIso, toIso),
+
+    addBranch: (name, address) => commit(opAddBranch(state, currentUser, name, address)),
+    renameBranch: (id, name, address) =>
+      commit(opRenameBranch(state, currentUser, id, name, address)),
+    switchBranch: (id) => commit(opSwitchBranch(state, id)),
+    addUser: (p) => commit(opAddUser(state, currentUser, p)),
+    updateUser: (p) => {
+      const next = opUpdateUser(state, currentUser, p);
+      commit(next);
+      if (currentUser && currentUser.id === p.id) {
+        const updated = next.users.find((u) => u.id === p.id);
+        setCurrentUser(updated && updated.active ? updated : null);
+      }
+    },
+    updateSettings: (patch) => commit(opUpdateSettings(state, currentUser, patch)),
+
+    exportBackupJson: () => {
+      if (currentUser?.role !== 'owner') {
+        throw new Error('Only the owner can export backups.');
+      }
+      return JSON.stringify(state, null, 2);
+    },
+    restoreBackupJson: (jsonText) => {
+      if (currentUser?.role !== 'owner') {
+        throw new Error('Only the owner can restore backups.');
+      }
+      const restored = opParseAndValidateBackup(jsonText);
+      commit(restored);
+      const stillExists = restored.users.find((u) => u.id === currentUser.id && u.active);
+      if (!stillExists) {
+        setCurrentUser(null);
+        setLocked(true);
+      }
+    },
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}
