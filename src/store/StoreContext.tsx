@@ -3,6 +3,7 @@ import { loadStoreState, requestPersistentStorage, saveStoreState } from '../db/
 import { computeAlerts, customerBalance, isCustomerOverdue, StoreAlerts } from '../logic/alerts';
 import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
 import { buildMarketList, MarketListItem } from '../logic/marketList';
+import { getTopSellerIds, needsBackupReminder } from '../logic/qol';
 import { computeReport, ReportData } from '../logic/reports';
 import {
   createEmptyState,
@@ -66,6 +67,8 @@ interface StoreContextValue {
   marketList: MarketListItem[];
   drawerSummary: DrawerSummary;
   todayStats: { revenue: number; profit: number; count: number };
+  topSellerIds: number[];
+  backupReminder: { show: boolean; daysAgo: number | null };
 
   completeOnboarding: (p: {
     storeName: string;
@@ -209,6 +212,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [state.branches.length, state.settings.lockEnabled]);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = state.settings.darkMode ? 'dark' : 'light';
+  }, [state.settings.darkMode]);
+
   const commit = useCallback((next: StoreState) => {
     setState(next);
     void saveStoreState(next);
@@ -270,6 +277,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const marketList = useMemo(() => buildMarketList(branchProducts), [branchProducts]);
   const drawerSummary = useMemo(() => computeDrawerSummary(state, branchId), [state, branchId]);
+  const topSellerIds = useMemo(
+    () => getTopSellerIds(state.sales, branchId, 30),
+    [state.sales, branchId],
+  );
+  const backupReminder = useMemo(
+    () => needsBackupReminder(state.settings.lastBackupAt, state.sales.length),
+    [state.settings.lastBackupAt, state.sales.length],
+  );
 
   const todayStats = useMemo(() => {
     const now = new Date();
@@ -298,6 +313,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     marketList,
     drawerSummary,
     todayStats,
+    topSellerIds,
+    backupReminder,
 
     completeOnboarding: async (p) => {
       const { state: next, user } = opCompleteOnboarding(state, p);
@@ -389,7 +406,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (currentUser?.role !== 'owner') {
         throw new Error('Only the owner can export backups.');
       }
-      return JSON.stringify(state, null, 2);
+      const nowIso = new Date().toISOString();
+      const stamped: StoreState = {
+        ...state,
+        settings: { ...state.settings, lastBackupAt: nowIso },
+      };
+      commit(stamped);
+      return JSON.stringify(stamped, null, 2);
     },
     restoreBackupJson: (jsonText) => {
       if (currentUser?.role !== 'owner') {

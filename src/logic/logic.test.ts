@@ -3,6 +3,13 @@ import { computeAlerts, customerBalance } from './alerts';
 import { computeDrawerSummary, eserviceDrawerDelta, expectedDrawerCash } from './cash';
 import { buildMarketList } from './marketList';
 import { calcChange, cartTotals, unitPrice } from './pricing';
+import {
+  categoryColor,
+  formatUtangReminder,
+  getTopSellerIds,
+  needsBackupReminder,
+  qtyFromPesoAmount,
+} from './qol';
 import { computeReport } from './reports';
 import {
   createEmptyState,
@@ -282,5 +289,69 @@ describe('full store workflow', () => {
     const parsed = opParseAndValidateBackup(json);
     expect(parsed.products).toHaveLength(1);
     expect(() => opParseAndValidateBackup('{"foo":"bar"}')).toThrow();
+  });
+});
+
+describe('qol helpers', () => {
+  it('computes fractional qty from peso amount', () => {
+    expect(qtyFromPesoAmount(20, 55)).toBe(0.364);
+    expect(qtyFromPesoAmount(50, 100)).toBe(0.5);
+    expect(qtyFromPesoAmount(0, 55)).toBe(0);
+    expect(qtyFromPesoAmount(20, 0)).toBe(0);
+  });
+
+  it('ranks top sellers ignoring voided sales', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+      pin: '1234',
+    });
+    const { state: s2, id: p1 } = opSaveProduct(s1, owner, { name: 'A', cost: 5, price: 10, stock: 50 });
+    const { state: s3, id: p2 } = opSaveProduct(s2, owner, { name: 'B', cost: 5, price: 10, stock: 50 });
+    const { state: s4 } = opCheckout(s3, owner, {
+      cart: [{ productId: p1, name: 'A', qty: 2, unitPrice: 10, unitCost: 5, retailPrice: 10, tiers: [], availableStock: 50 }],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 20,
+    });
+    const { state: s5 } = opCheckout(s4, owner, {
+      cart: [{ productId: p2, name: 'B', qty: 5, unitPrice: 10, unitCost: 5, retailPrice: 10, tiers: [], availableStock: 50 }],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 50,
+    });
+    const { state: s6, sale: voided } = opCheckout(s5, owner, {
+      cart: [{ productId: p1, name: 'A', qty: 20, unitPrice: 10, unitCost: 5, retailPrice: 10, tiers: [], availableStock: 48 }],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 200,
+    });
+    const s7 = opVoidSale(s6, owner, voided.id);
+    expect(getTopSellerIds(s7.sales, s7.settings.activeBranchId, 10)).toEqual([p2, p1]);
+  });
+
+  it('formats polite utang reminder and detects backup nudges', () => {
+    const msg = formatUtangReminder({
+      storeName: 'Kobins Store',
+      customerName: 'Ate Chit',
+      balance: 763,
+      dateLabel: 'Dec 28, 2026',
+      unpaidItemsSummary: ['2× Noodles (₱30.00)'],
+    });
+    expect(msg).toContain('Ate Chit');
+    expect(msg).toContain('Kobins Store');
+    expect(msg).toContain('763.00');
+    expect(msg).toContain('2× Noodles');
+
+    const now = new Date('2026-12-28T12:00:00Z');
+    expect(needsBackupReminder(null, 0, now).show).toBe(false);
+    expect(needsBackupReminder(null, 5, now).show).toBe(true);
+    expect(needsBackupReminder('2026-12-25T12:00:00Z', 5, now)).toEqual({ show: false, daysAgo: 3 });
+    expect(needsBackupReminder('2026-12-18T12:00:00Z', 5, now)).toEqual({ show: true, daysAgo: 10 });
+
+    expect(categoryColor('Beverages').fg).toBe('#1565c0');
+    expect(categoryColor('Snacks').fg).toBe('#ef6c00');
+    expect(categoryColor('Food').fg).toBe('#2e7d32');
   });
 });

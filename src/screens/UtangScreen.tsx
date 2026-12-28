@@ -1,8 +1,17 @@
-import { ArrowLeft, UserPlus, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  MessageCircle,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
+import { formatUtangReminder, summarizeSaleItems } from '../logic/qol';
+import { shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
 import { UtangEntryType } from '../types';
-import { dayKey, fmtDateTime, peso } from '../utils/format';
+import { dayKey, fmtDate, fmtDateTime, fmtQty, peso } from '../utils/format';
 
 export function UtangScreen({
   onBack,
@@ -13,6 +22,7 @@ export function UtangScreen({
 }) {
   const { state, branchCustomers, totalUtangOutstanding, saveCustomer, addUtangEntry } = useStore();
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
   const [showAddCust, setShowAddCust] = useState(false);
   const [cName, setCName] = useState('');
   const [cPhone, setCPhone] = useState('');
@@ -64,6 +74,32 @@ export function UtangScreen({
     onToast(entryType === 'payment' ? 'Payment recorded' : 'Charge added');
   }
 
+  async function sendReminder() {
+    if (!selected || selected.balance <= 0) return;
+    const recentItems: string[] = [];
+    for (const e of entries) {
+      if (e.type !== 'charge') continue;
+      if (e.saleId !== null) {
+        const sale = state.sales.find((s) => s.id === e.saleId);
+        if (sale) {
+          recentItems.push(`${fmtDate(e.createdAt)}: ${summarizeSaleItems(sale).join(', ')}`);
+          continue;
+        }
+      }
+      recentItems.push(`${fmtDate(e.createdAt)}: ${peso(e.amount)}${e.note ? ` (${e.note})` : ''}`);
+      if (recentItems.length >= 5) break;
+    }
+    const text = formatUtangReminder({
+      storeName: state.settings.storeName,
+      customerName: selected.name,
+      balance: selected.balance,
+      dateLabel: fmtDate(new Date().toISOString()),
+      unpaidItemsSummary: recentItems,
+    });
+    const res = await shareText(`${state.settings.storeName} Reminder`, text);
+    if (res === 'copied') onToast('Reminder copied — paste in Messenger or SMS');
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -76,9 +112,9 @@ export function UtangScreen({
       </header>
 
       <main className="page-body" style={{ paddingBottom: 88 }}>
-        <div className="card row-between" style={{ background: '#fff3e0' }}>
+        <div className="card row-between" style={{ background: 'var(--warn-soft)' }}>
           <span style={{ fontWeight: 600 }}>Total Outstanding Utang</span>
-          <span style={{ fontSize: 20, fontWeight: 800, color: '#d84315' }}>
+          <span style={{ fontSize: 21, fontWeight: 800, color: '#d84315' }} className="tabular">
             {peso(totalUtangOutstanding)}
           </span>
         </div>
@@ -92,8 +128,16 @@ export function UtangScreen({
                 key={c.id}
                 className="list-item"
                 style={{ width: '100%', textAlign: 'left' }}
-                onClick={() => setSelectedId(c.id)}
+                onClick={() => {
+                  setSelectedId(c.id);
+                  setExpandedEntryId(null);
+                  setEntryType('payment');
+                  setEntryAmt('');
+                }}
               >
+                <div className="avatar-circle">
+                  {c.name.trim() ? c.name.trim()[0].toUpperCase() : '?'}
+                </div>
                 <div className="list-main">
                   <div className="list-title">{c.name}</div>
                   <div className="list-sub">
@@ -103,11 +147,11 @@ export function UtangScreen({
                       c.overdue ? 'OVERDUE' : '',
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(' · ') || 'No balance notes'}
                   </div>
                 </div>
                 <strong
-                  className={c.overdue ? 'text-danger' : c.balance === 0 ? 'text-primary' : ''}
+                  className={`tabular ${c.overdue ? 'text-danger' : c.balance === 0 ? 'text-primary' : ''}`}
                   style={{ fontSize: 16 }}
                 >
                   {peso(c.balance)}
@@ -173,11 +217,12 @@ export function UtangScreen({
                 <X size={20} />
               </button>
             </div>
+
             <div style={{ textAlign: 'center', marginBottom: 12 }}>
               <div className="text-muted">Current Balance</div>
               <div
-                style={{ fontSize: 28, fontWeight: 800 }}
-                className={selected.overdue ? 'text-danger' : 'text-primary'}
+                style={{ fontSize: 30, fontWeight: 800 }}
+                className={`tabular ${selected.overdue ? 'text-danger' : 'text-primary'}`}
               >
                 {peso(selected.balance)}
               </div>
@@ -186,9 +231,19 @@ export function UtangScreen({
                   HAS OVERDUE BALANCE
                 </div>
               )}
+              {selected.balance > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-tonal"
+                  style={{ marginTop: 10 }}
+                  onClick={sendReminder}
+                >
+                  <MessageCircle size={18} /> Send Reminder
+                </button>
+              )}
             </div>
 
-            <form onSubmit={submitEntry} className="card" style={{ background: '#f4f7f4' }}>
+            <form onSubmit={submitEntry} className="card" style={{ background: 'var(--bg)' }}>
               <div className="seg-group" style={{ gridTemplateColumns: '1fr 1fr' }}>
                 <button
                   type="button"
@@ -216,6 +271,27 @@ export function UtangScreen({
                   required
                 />
               </div>
+              {entryType === 'payment' && selected.balance > 0 && (
+                <div className="chip-row" style={{ paddingTop: 0 }}>
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => setEntryAmt(selected.balance.toFixed(2))}
+                  >
+                    Full ({peso(selected.balance)})
+                  </button>
+                  {[50, 100, 200, 500].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      className="chip"
+                      onClick={() => setEntryAmt(String(amt))}
+                    >
+                      ₱{amt}
+                    </button>
+                  ))}
+                </div>
+              )}
               {entryType === 'charge' && (
                 <div className="field">
                   <label>Due Date (optional)</label>
@@ -244,24 +320,62 @@ export function UtangScreen({
             ) : (
               entries.map((e) => {
                 const isPay = e.type === 'payment';
+                const linkedSale =
+                  e.saleId !== null ? state.sales.find((s) => s.id === e.saleId) : undefined;
+                const canExpand = Boolean(linkedSale && linkedSale.items.length > 0);
+                const isExpanded = expandedEntryId === e.id;
                 return (
-                  <div className="row-between" key={e.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-                    <div>
-                      <div style={{ fontWeight: 600 }}>{isPay ? 'Payment' : 'Charge'}</div>
-                      <div className="list-sub">
-                        {[
-                          fmtDateTime(e.createdAt),
-                          e.dueDate ? `Due: ${e.dueDate}` : '',
-                          e.note,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                  <div
+                    key={e.id}
+                    style={{ borderBottom: '1px solid var(--border)', padding: '6px 0' }}
+                  >
+                    <button
+                      type="button"
+                      className="row-between"
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '4px 0',
+                        cursor: canExpand ? 'pointer' : 'default',
+                      }}
+                      onClick={() => {
+                        if (canExpand) setExpandedEntryId(isExpanded ? null : e.id);
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600 }} className="row">
+                          <span>{isPay ? 'Payment' : 'Charge'}</span>
+                          {canExpand &&
+                            (isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />)}
+                        </div>
+                        <div className="list-sub">
+                          {[
+                            fmtDateTime(e.createdAt),
+                            e.dueDate ? `Due: ${e.dueDate}` : '',
+                            e.note,
+                            canExpand ? `${linkedSale!.items.length} item(s) — tap` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
                       </div>
-                    </div>
-                    <strong className={isPay ? 'text-primary' : 'text-danger'}>
-                      {isPay ? '-' : '+'}
-                      {peso(e.amount)}
-                    </strong>
+                      <strong className={`tabular ${isPay ? 'text-primary' : 'text-danger'}`}>
+                        {isPay ? '-' : '+'}
+                        {peso(e.amount)}
+                      </strong>
+                    </button>
+                    {isExpanded && linkedSale && (
+                      <div className="ledger-items">
+                        {linkedSale.items.map((it) => (
+                          <div className="kv-row" key={it.id} style={{ fontSize: 12 }}>
+                            <span>
+                              {fmtQty(it.qty)}× {it.name}
+                            </span>
+                            <span className="tabular">{peso(it.lineTotal)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })

@@ -2,7 +2,7 @@ import { ArrowLeft, Download, Edit2, Plus, Smartphone, Upload, X } from 'lucide-
 import { useRef, useState } from 'react';
 import { useStore } from '../store/StoreContext';
 import { Branch, StaffUser, UserRole } from '../types';
-import { dayKey } from '../utils/format';
+import { dayKey, fmtDateTime } from '../utils/format';
 
 export function SettingsScreen({
   onBack,
@@ -146,7 +146,7 @@ export function SettingsScreen({
               </button>
             </div>
           </div>
-          <label className="row" style={{ fontWeight: 600 }}>
+          <label className="row" style={{ fontWeight: 600, marginBottom: 10 }}>
             <input
               type="checkbox"
               checked={state.settings.lockEnabled}
@@ -154,6 +154,15 @@ export function SettingsScreen({
               style={{ width: 20, height: 20 }}
             />
             Require PIN lock on launch &amp; after 60s background
+          </label>
+          <label className="row" style={{ fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(state.settings.darkMode)}
+              onChange={(e) => updateSettings({ darkMode: e.target.checked })}
+              style={{ width: 20, height: 20 }}
+            />
+            Dark mode
           </label>
         </div>
 
@@ -266,8 +275,13 @@ export function SettingsScreen({
             onChange={handleImport}
           />
           <p className="list-sub" style={{ marginBottom: 0, marginTop: 8 }}>
-            Save backups to iCloud Drive, Files, or Google Drive. Clearing Safari Website Data
-            erases local data.
+            Last backup:{' '}
+            <strong>
+              {state.settings.lastBackupAt
+                ? fmtDateTime(state.settings.lastBackupAt)
+                : 'Never'}
+            </strong>
+            . Save backups to iCloud Drive, Files, or Google Drive.
           </p>
         </div>
 

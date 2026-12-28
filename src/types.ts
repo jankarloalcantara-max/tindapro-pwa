@@ -164,11 +164,21 @@ export interface StockMove {
   note: string;
 }
 
+export interface HeldCart {
+  id: string;
+  label: string;
+  createdAt: string;
+  discount: number;
+  lines: CartLine[];
+}
+
 export interface StoreSettings {
   storeName: string;
   activeBranchId: number;
   lockEnabled: boolean;
   expiryWarnDays: number;
+  lastBackupAt?: string | null;
+  darkMode?: boolean;
 }
 
 export interface StoreState {
