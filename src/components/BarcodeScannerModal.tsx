@@ -1,4 +1,5 @@
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import { Check, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -54,48 +55,73 @@ export function BarcodeScannerModal({
 
   useEffect(() => {
     let active = true;
-    const reader = new BrowserMultiFormatReader();
+    let stopped = false;
+    const hints = new Map<DecodeHintType, unknown>();
+    hints.set(DecodeHintType.TRY_HARDER, true);
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+      BarcodeFormat.EAN_13,
+      BarcodeFormat.EAN_8,
+      BarcodeFormat.UPC_A,
+      BarcodeFormat.UPC_E,
+      BarcodeFormat.CODE_128,
+      BarcodeFormat.CODE_39,
+      BarcodeFormat.ITF,
+      BarcodeFormat.QR_CODE,
+    ]);
+    const reader = new BrowserMultiFormatReader(hints);
+
+    async function tryDecode(constraints: MediaStreamConstraints): Promise<IScannerControls> {
+      return reader.decodeFromConstraints(constraints, videoRef.current!, (result) => {
+        if (!active || stopped) return;
+        const text = result?.getText().trim();
+        if (!text) return;
+        const now = Date.now();
+        if (lastReadRef.current.code === text && now - lastReadRef.current.at < 1400) {
+          return;
+        }
+        lastReadRef.current = { code: text, at: now };
+        playScanBeep();
+        navigator.vibrate?.(40);
+        if (keepOpenRef.current) {
+          onScanRef.current(text, true);
+        } else {
+          stopped = true;
+          controlsRef.current?.stop();
+          onScanRef.current(text, false);
+        }
+      });
+    }
 
     async function start() {
       if (!videoRef.current) return;
-      try {
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } } },
-          videoRef.current,
-          (result) => {
-            if (!active) return;
-            const text = result?.getText().trim();
-            if (!text) return;
-            const now = Date.now();
-            if (keepOpenRef.current) {
-              if (lastReadRef.current.code === text && now - lastReadRef.current.at < 1400) {
-                return;
-              }
-              lastReadRef.current = { code: text, at: now };
-              playScanBeep();
-              navigator.vibrate?.(40);
-              onScanRef.current(text, true);
-            } else {
-              if (lastReadRef.current.code === text && now - lastReadRef.current.at < 1400) {
-                return;
-              }
-              lastReadRef.current = { code: text, at: now };
-              playScanBeep();
-              navigator.vibrate?.(40);
-              controlsRef.current?.stop();
-              onScanRef.current(text, false);
-            }
+      const attempts: MediaStreamConstraints[] = [
+        {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
-        );
-        if (!active) {
-          controls.stop();
+        },
+        { video: { facingMode: { ideal: 'environment' } } },
+        { video: true },
+      ];
+      let lastErr: unknown = null;
+      for (const constraints of attempts) {
+        try {
+          const controls = await tryDecode(constraints);
+          if (!active || stopped) {
+            controls.stop();
+            return;
+          }
+          controlsRef.current = controls;
           return;
+        } catch (err) {
+          lastErr = err;
+          if (!active || stopped) return;
         }
-        controlsRef.current = controls;
-      } catch {
-        if (active) {
-          setError('Camera unavailable or permission denied. Enter the barcode below.');
-        }
+      }
+      if (active && lastErr) {
+        setError('Camera unavailable or permission denied. Enter the barcode below.');
       }
     }
 
@@ -103,6 +129,7 @@ export function BarcodeScannerModal({
 
     return () => {
       active = false;
+      stopped = true;
       try {
         controlsRef.current?.stop();
       } catch {
@@ -114,7 +141,7 @@ export function BarcodeScannerModal({
   }, []);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop modal-top" onClick={onClose}>
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Scan Barcode</h2>
@@ -172,7 +199,7 @@ export function BarcodeScannerModal({
             placeholder="Or type barcode manually..."
           />
           <button type="submit" className="btn btn-tonal" disabled={!manual.trim()}>
-            Add
+            {allowContinuous ? 'Add' : 'Use'}
           </button>
         </form>
 

@@ -17,7 +17,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { calcChange, cartTotals, unitPrice } from '../logic/pricing';
-import { categoryColor, qtyFromPesoAmount } from '../logic/qol';
+import { addCashBill, categoryColor, qtyFromPesoAmount } from '../logic/qol';
 import { formatReceiptText, printReceiptWindow, shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
 import { CartLine, HeldCart, PaymentMethod, Product, Sale } from '../types';
@@ -475,14 +475,30 @@ export function PosScreen({
                 const catName = getCatName(p.categoryId);
                 const accent = categoryColor(catName);
                 return (
-                  <button
+                  <div
                     key={p.id}
+                    role="button"
+                    tabIndex={0}
                     className={`product-tile${qty > 0 ? ' in-cart' : ''}`}
                     style={{ borderLeft: `4px solid ${accent.border}` }}
                     onClick={() => addProduct(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        addProduct(p);
+                      }
+                    }}
                   >
-                    {qty > 0 && <span className="qty-pill">{fmtQty(qty)}</span>}
                     <div>
+                      {p.image && (
+                        <img
+                          className="product-tile-img"
+                          src={p.image}
+                          alt={p.name}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
                       {catName && (
                         <span
                           className="cat-tag"
@@ -498,8 +514,39 @@ export function PosScreen({
                       <div className={`product-tile-stock${low ? ' low' : ''}`}>
                         Stock: {fmtQty(p.stock)} {p.unit}
                       </div>
+                      {qty > 0 && (
+                        <div
+                          className="tile-stepper"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="tile-step-btn"
+                            aria-label={`Remove one ${p.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addProduct(p, -1);
+                            }}
+                          >
+                            <Minus size={16} />
+                          </button>
+                          <span className="tile-step-qty">{fmtQty(qty)}</span>
+                          <button
+                            type="button"
+                            className="tile-step-btn"
+                            aria-label={`Add one ${p.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addProduct(p, 1);
+                            }}
+                          >
+                            <Plus size={16} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -737,19 +784,42 @@ export function PosScreen({
               <>
                 <div className="field">
                   <label>Cash Received (default {peso(totals.total)})</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={cashStr}
-                    onChange={(e) => setCashStr(e.target.value)}
-                    placeholder={totals.total.toFixed(2)}
-                  />
+                  <div className="row">
+                    <input
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={cashStr}
+                      onChange={(e) => setCashStr(e.target.value)}
+                      placeholder={totals.total.toFixed(2)}
+                    />
+                    {cashStr.trim().length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-tonal"
+                        onClick={() => setCashStr('')}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="chip-row" style={{ paddingTop: 0 }}>
-                  {[20, 50, 100, 200, 500, 1000].map((amt) => (
-                    <button key={amt} className="chip" onClick={() => setCashStr(String(amt))}>
-                      ₱{amt}
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => setCashStr(String(round2(totals.total)))}
+                  >
+                    Exact
+                  </button>
+                  {[10, 20, 50, 100, 200, 500, 1000].map((amt) => (
+                    <button
+                      type="button"
+                      key={amt}
+                      className="chip"
+                      onClick={() => setCashStr((prev) => addCashBill(prev, amt))}
+                    >
+                      +₱{amt}
                     </button>
                   ))}
                 </div>

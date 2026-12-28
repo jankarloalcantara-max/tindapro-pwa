@@ -125,6 +125,7 @@ export function opSaveProduct(
     stock: number;
     reorderLevel?: number;
     expiryDate?: string | null;
+    image?: string | null;
     active?: boolean;
     tiers?: WholesaleTier[];
   },
@@ -154,6 +155,7 @@ export function opSaveProduct(
       stock: params.stock,
       reorderLevel: params.reorderLevel ?? 0,
       expiryDate: cleanExpiry,
+      image: params.image || null,
       active: params.active ?? true,
       createdAt: now,
       tiers: cleanTiers,
@@ -186,6 +188,7 @@ export function opSaveProduct(
     stock: params.stock,
     reorderLevel: params.reorderLevel ?? 0,
     expiryDate: cleanExpiry,
+    image: params.image !== undefined ? (params.image || null) : (existing.image ?? null),
     active: params.active ?? true,
     tiers: cleanTiers,
   };

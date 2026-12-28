@@ -92,6 +92,7 @@ interface StoreContextValue {
     stock: number;
     reorderLevel?: number;
     expiryDate?: string | null;
+    image?: string | null;
     active?: boolean;
     tiers?: WholesaleTier[];
   }) => number;

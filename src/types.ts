@@ -37,6 +37,7 @@ export interface Product {
   stock: number;
   reorderLevel: number;
   expiryDate: string | null; // YYYY-MM-DD
+  image?: string | null;
   active: boolean;
   createdAt: string;
   tiers: WholesaleTier[];

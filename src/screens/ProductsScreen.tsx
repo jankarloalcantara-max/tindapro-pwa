@@ -1,9 +1,10 @@
-import { ArrowLeft, Package, Plus, ScanLine, Trash2, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ArrowLeft, Camera, Image as ImageIcon, Package, Plus, ScanLine, Trash2, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { useStore } from '../store/StoreContext';
 import { Product, StockMoveReason, WholesaleTier } from '../types';
 import { fmtDateTime, fmtQty, peso } from '../utils/format';
+import { compressProductImage } from '../utils/image';
 
 export function ProductsScreen({
   onBack,
@@ -28,6 +29,10 @@ export function ProductsScreen({
   const [stock, setStock] = useState('0');
   const [reorder, setReorder] = useState('0');
   const [expiry, setExpiry] = useState('');
+  const [image, setImage] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const [active, setActive] = useState(true);
   const [tiers, setTiers] = useState<WholesaleTier[]>([]);
   const [newTierQty, setNewTierQty] = useState('');
@@ -65,6 +70,7 @@ export function ProductsScreen({
       setStock('0');
       setReorder('0');
       setExpiry('');
+      setImage(null);
       setActive(true);
       setTiers([]);
     } else {
@@ -77,8 +83,24 @@ export function ProductsScreen({
       setStock(fmtQty(p.stock));
       setReorder(fmtQty(p.reorderLevel));
       setExpiry(p.expiryDate ?? '');
+      setImage(p.image ?? null);
       setActive(p.active);
       setTiers([...p.tiers]);
+    }
+  }
+
+  async function handleImagePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImageBusy(true);
+    try {
+      const dataUrl = await compressProductImage(file);
+      setImage(dataUrl);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to process image');
+    } finally {
+      setImageBusy(false);
     }
   }
 
@@ -96,6 +118,7 @@ export function ProductsScreen({
       stock: Number.parseFloat(stock) || 0,
       reorderLevel: Number.parseFloat(reorder) || 0,
       expiryDate: expiry || null,
+      image,
       active,
       tiers,
     });
@@ -165,6 +188,15 @@ export function ProductsScreen({
               const low = p.reorderLevel > 0 && p.stock <= p.reorderLevel;
               return (
                 <div className="list-item" key={p.id}>
+                  {p.image && (
+                    <img
+                      className="product-list-thumb"
+                      src={p.image}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  )}
                   <button
                     className="list-main"
                     style={{ textAlign: 'left', padding: 0 }}
@@ -215,17 +247,6 @@ export function ProductsScreen({
         </button>
       )}
 
-      {scannerTarget && (
-        <BarcodeScannerModal
-          onScan={(code) => {
-            if (scannerTarget === 'filter') setSearch(code);
-            else setBarcode(code);
-            setScannerTarget(null);
-          }}
-          onClose={() => setScannerTarget(null)}
-        />
-      )}
-
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(null)}>
           <form
@@ -246,6 +267,66 @@ export function ProductsScreen({
             <div className="field">
               <label>Product Name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label>Product Photo (optional)</label>
+              <div className="row" style={{ alignItems: 'center' }}>
+                {image ? (
+                  <img className="product-photo-preview" src={image} alt="Product preview" />
+                ) : (
+                  <div className="product-photo-preview">
+                    <ImageIcon size={24} color="var(--muted)" />
+                  </div>
+                )}
+                <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-tonal"
+                    style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                    disabled={imageBusy}
+                    onClick={() => cameraInputRef.current?.click()}
+                  >
+                    <Camera size={16} />
+                    {imageBusy ? 'Processing...' : 'Take Photo'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                    disabled={imageBusy}
+                    onClick={() => galleryInputRef.current?.click()}
+                  >
+                    <ImageIcon size={16} />
+                    Choose Photo
+                  </button>
+                  {image && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                      onClick={() => setImage(null)}
+                    >
+                      <Trash2 size={15} />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  style={{ display: 'none' }}
+                  onChange={handleImagePick}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleImagePick}
+                />
+              </div>
             </div>
             <div className="field">
               <label>Barcode (optional)</label>
@@ -506,6 +587,25 @@ export function ProductsScreen({
             )}
           </div>
         </div>
+      )}
+
+      {scannerTarget && (
+        <BarcodeScannerModal
+          onScan={(code) => {
+            if (scannerTarget === 'filter') {
+              setSearch(code);
+            } else {
+              setBarcode(code);
+              const editingId = editing && editing !== 'new' ? editing.id : null;
+              const dup = branchProducts.find((p) => p.barcode === code && p.id !== editingId);
+              onToast(
+                dup ? `Barcode ${code} (already used by ${dup.name})` : `Scanned: ${code}`,
+              );
+            }
+            setScannerTarget(null);
+          }}
+          onClose={() => setScannerTarget(null)}
+        />
       )}
     </div>
   );

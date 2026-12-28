@@ -4,6 +4,7 @@ import { computeDrawerSummary, eserviceDrawerDelta, expectedDrawerCash } from '.
 import { buildMarketList } from './marketList';
 import { calcChange, cartTotals, unitPrice } from './pricing';
 import {
+  addCashBill,
   categoryColor,
   formatUtangReminder,
   getTopSellerIds,
@@ -353,5 +354,54 @@ describe('qol helpers', () => {
     expect(categoryColor('Beverages').fg).toBe('#1565c0');
     expect(categoryColor('Snacks').fg).toBe('#ef6c00');
     expect(categoryColor('Food').fg).toBe('#2e7d32');
+  });
+
+  it('accumulates cash bill taps additively', () => {
+    expect(addCashBill('', 50)).toBe('50');
+    expect(addCashBill('50', 20)).toBe('70');
+    expect(addCashBill('70', 10)).toBe('80');
+    expect(addCashBill('12.5', 20)).toBe('32.5');
+    expect(addCashBill('abc', 20)).toBe('20');
+  });
+
+  it('persists, preserves, and clears optional product image across backup', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const sampleImg = 'data:image/jpeg;base64,/9j/4AAQ';
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Biscuit',
+      cost: 5,
+      price: 8,
+      stock: 10,
+      image: sampleImg,
+    });
+    expect(s2.products[0].image).toBe(sampleImg);
+
+    // Omitting image on update preserves the existing photo.
+    const { state: s3 } = opSaveProduct(s2, owner, {
+      id: pid,
+      name: 'Biscuit Updated',
+      cost: 5,
+      price: 9,
+      stock: 10,
+    });
+    expect(s3.products[0].image).toBe(sampleImg);
+
+    const parsed = opParseAndValidateBackup(JSON.stringify(s3));
+    expect(parsed.products[0].image).toBe(sampleImg);
+
+    // Explicit null removes the photo.
+    const { state: s4 } = opSaveProduct(s3, owner, {
+      id: pid,
+      name: 'Biscuit Updated',
+      cost: 5,
+      price: 9,
+      stock: 10,
+      image: null,
+    });
+    expect(s4.products[0].image).toBeNull();
   });
 });

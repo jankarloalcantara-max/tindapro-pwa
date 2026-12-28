@@ -1,5 +1,5 @@
 import { Sale } from '../types';
-import { fmtQty, peso } from '../utils/format';
+import { fmtQty, peso, round2 } from '../utils/format';
 
 export interface CategoryAccent {
   bg: string;
@@ -103,6 +103,13 @@ export function needsBackupReminder(
   if (Number.isNaN(lastMs)) return { show: true, daysAgo: null };
   const days = Math.floor((now.getTime() - lastMs) / 86_400_000);
   return { show: days >= 7, daysAgo: Math.max(0, days) };
+}
+
+export function addCashBill(currentStr: string, billAmount: number): string {
+  if (!Number.isFinite(billAmount) || billAmount <= 0) return currentStr;
+  const parsed = Number.parseFloat(currentStr);
+  const cur = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  return String(round2(cur + billAmount));
 }
 
 export function summarizeSaleItems(sale: Sale): string[] {
