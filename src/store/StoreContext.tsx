@@ -18,6 +18,15 @@ import {
   opCheckout,
   opCloseCashSession,
   opCompleteOnboarding,
+  opDeleteCashMovement,
+  opDeleteCashSession,
+  opDeleteCustomer,
+  opDeleteEService,
+  opDeleteExpense,
+  opDeleteProduct,
+  opDeleteSale,
+  opDeleteStockMove,
+  opDeleteUtangEntry,
   opOpenCashSession,
   opParseAndValidateBackup,
   opRenameBranch,
@@ -115,6 +124,15 @@ interface StoreContextValue {
     dueDate?: string | null;
   }) => Sale;
   voidSale: (saleId: number) => void;
+  deleteProduct: (productId: number) => void;
+  deleteStockMove: (moveId: number) => void;
+  deleteSale: (saleId: number) => void;
+  deleteCustomer: (customerId: number) => void;
+  deleteUtangEntry: (entryId: number) => void;
+  deleteExpense: (expenseId: number) => void;
+  deleteEService: (eserviceId: number) => void;
+  deleteCashMovement: (movementId: number) => void;
+  deleteCashSession: (sessionId: number) => void;
 
   saveCustomer: (p: {
     id?: number;
@@ -349,6 +367,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return sale;
     },
     voidSale: (saleId) => commit(opVoidSale(state, currentUser, saleId)),
+    deleteProduct: (productId) => commit(opDeleteProduct(state, currentUser, productId)),
+    deleteStockMove: (moveId) => commit(opDeleteStockMove(state, currentUser, moveId)),
+    deleteSale: (saleId) => commit(opDeleteSale(state, currentUser, saleId)),
+    deleteCustomer: (customerId) => commit(opDeleteCustomer(state, currentUser, customerId)),
+    deleteUtangEntry: (entryId) => commit(opDeleteUtangEntry(state, currentUser, entryId)),
+    deleteExpense: (expenseId) => commit(opDeleteExpense(state, currentUser, expenseId)),
+    deleteEService: (eserviceId) => commit(opDeleteEService(state, currentUser, eserviceId)),
+    deleteCashMovement: (movementId) =>
+      commit(opDeleteCashMovement(state, currentUser, movementId)),
+    deleteCashSession: (sessionId) => commit(opDeleteCashSession(state, currentUser, sessionId)),
 
     saveCustomer: (p) => {
       const { state: next, id } = opSaveCustomer(state, p);

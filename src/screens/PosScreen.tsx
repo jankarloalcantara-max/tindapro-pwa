@@ -688,6 +688,22 @@ export function PosScreen({
               <div className="row">
                 <button
                   type="button"
+                  className="btn btn-danger"
+                  style={{ minHeight: 36, padding: '6px 10px', fontSize: 13 }}
+                  onClick={() => {
+                    if (window.confirm('Clear all items in this cart?')) {
+                      setCart([]);
+                      setDiscountStr('');
+                      setCashStr('');
+                      setShowCheckout(false);
+                      onToast('Cart cleared');
+                    }
+                  }}
+                >
+                  <Trash2 size={15} /> Clear
+                </button>
+                <button
+                  type="button"
                   className="btn btn-tonal"
                   style={{ minHeight: 36, padding: '6px 12px', fontSize: 13 }}
                   onClick={holdCurrentCart}

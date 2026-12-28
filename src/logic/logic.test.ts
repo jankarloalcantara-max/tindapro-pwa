@@ -16,12 +16,23 @@ import { fmtCount } from '../utils/format';
 import { computeReport } from './reports';
 import {
   createEmptyState,
+  opAddCashMovement,
   opAddEService,
   opAddExpense,
   opAddUser,
   opAddUtangEntry,
+  opAdjustStock,
   opCheckout,
   opCompleteOnboarding,
+  opDeleteCashMovement,
+  opDeleteCashSession,
+  opDeleteCustomer,
+  opDeleteEService,
+  opDeleteExpense,
+  opDeleteProduct,
+  opDeleteSale,
+  opDeleteStockMove,
+  opDeleteUtangEntry,
   opOpenCashSession,
   opParseAndValidateBackup,
   opSaveCustomer,
@@ -484,5 +495,135 @@ describe('qol helpers', () => {
       potentialProfit: 157.5,
     });
     expect(fmtCount(12698)).toBe('12,698');
+  });
+
+  it('safely deletes erroneous records while keeping stock, utang, and sales consistent', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Coke',
+      cost: 10,
+      price: 15,
+      stock: 10,
+    });
+    // Manual restock +5 => stock 15, then delete it => back to 10
+    const s3 = opAdjustStock(s2, owner, {
+      productId: pid,
+      qtyDelta: 5,
+      reason: 'restock',
+      note: 'Typo',
+    });
+    expect(s3.products[0].stock).toBe(15);
+    const restockMove = s3.stockMoves.find((m) => m.reason === 'restock' && m.note === 'Typo')!;
+    const s4 = opDeleteStockMove(s3, owner, restockMove.id);
+    expect(s4.products[0].stock).toBe(10);
+
+    // Create utang sale of 2 => stock 8
+    const { state: s5, id: cid } = opSaveCustomer(s4, { name: 'Juan' });
+    const { state: s6, sale: activeSale } = opCheckout(s5, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Coke',
+          qty: 2,
+          unitPrice: 15,
+          unitCost: 10,
+          retailPrice: 15,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'utang',
+      discount: 0,
+      cashReceived: 0,
+      customerId: cid,
+    });
+    expect(s6.products[0].stock).toBe(8);
+    expect(s6.utangEntries).toHaveLength(1);
+
+    // Deleting a sale-generated stock move is ignored
+    const saleMove = s6.stockMoves.find((m) => m.reason === 'sale')!;
+    expect(opDeleteStockMove(s6, owner, saleMove.id).stockMoves).toHaveLength(s6.stockMoves.length);
+
+    // Deleting an active sale restores stock and removes linked utang entry
+    const s7 = opDeleteSale(s6, owner, activeSale.id);
+    expect(s7.sales).toHaveLength(0);
+    expect(s7.utangEntries).toHaveLength(0);
+    expect(s7.products[0].stock).toBe(10);
+
+    // Voided sale deletion does NOT double-restore stock
+    const { state: s8, sale: toVoid } = opCheckout(s7, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Coke',
+          qty: 3,
+          unitPrice: 15,
+          unitCost: 10,
+          retailPrice: 15,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 50,
+    });
+    const s9 = opVoidSale(s8, owner, toVoid.id);
+    expect(s9.products[0].stock).toBe(10);
+    const s10 = opDeleteSale(s9, owner, toVoid.id);
+    expect(s10.sales).toHaveLength(0);
+    expect(s10.products[0].stock).toBe(10);
+
+    // Deleting a product keeps past sales history with nulled productId
+    const { state: s11 } = opCheckout(s10, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Coke',
+          qty: 1,
+          unitPrice: 15,
+          unitCost: 10,
+          retailPrice: 15,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'utang',
+      discount: 0,
+      cashReceived: 0,
+      customerId: cid,
+    });
+    const s12 = opDeleteProduct(s11, owner, pid);
+    expect(s12.products).toHaveLength(0);
+    expect(s12.sales[0].items[0].productId).toBeNull();
+    expect(s12.stockMoves).toHaveLength(0);
+
+    // Deleting customer removes utang entries and nulls sale.customerId
+    const s13 = opAddUtangEntry(s12, { customerId: cid, type: 'payment', amount: 5 });
+    const payId = s13.utangEntries.find((e) => e.type === 'payment')!.id;
+    const s14 = opDeleteUtangEntry(s13, owner, payId);
+    expect(s14.utangEntries.some((e) => e.id === payId)).toBe(false);
+    const s15 = opDeleteCustomer(s14, owner, cid);
+    expect(s15.customers).toHaveLength(0);
+    expect(s15.utangEntries).toHaveLength(0);
+    expect(s15.sales[0].customerId).toBeNull();
+
+    // Expenses, e-services, cash movements, cash sessions + cashier guard
+    const s16 = opAddExpense(s15, owner, { category: 'Other', amount: 50 });
+    const s17 = opAddEService(s16, owner, { kind: 'eload', amount: 20, fee: 3, cashReceived: 23 });
+    const s18 = opAddCashMovement(s17, { type: 'in', amount: 100 });
+    const s19 = opOpenCashSession(s18, owner, 500);
+    const s20 = opAddUser(s19, owner, { name: 'Ben', role: 'cashier', pin: '0000' });
+    const cashier = s20.users.find((u) => u.name === 'Ben')!;
+    expect(() => opDeleteExpense(s20, cashier, s20.expenses[0].id)).toThrow(UnauthorizedError);
+
+    expect(opDeleteExpense(s20, owner, s20.expenses[0].id).expenses).toHaveLength(0);
+    expect(opDeleteEService(s20, owner, s20.eservices[0].id).eservices).toHaveLength(0);
+    expect(opDeleteCashMovement(s20, owner, s20.cashMovements[0].id).cashMovements).toHaveLength(0);
+    expect(opDeleteCashSession(s20, owner, s20.cashSessions[0].id).cashSessions).toHaveLength(0);
   });
 });

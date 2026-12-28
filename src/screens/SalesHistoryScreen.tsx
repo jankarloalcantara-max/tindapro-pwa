@@ -1,4 +1,4 @@
-import { ArrowLeft, Printer, Share2, X } from 'lucide-react';
+import { ArrowLeft, Printer, Share2, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { formatReceiptText, printReceiptWindow, shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
@@ -12,7 +12,8 @@ export function SalesHistoryScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchId, activeBranch, branchCustomers, isOwner, voidSale } = useStore();
+  const { state, branchId, activeBranch, branchCustomers, isOwner, voidSale, deleteSale } =
+    useStore();
   const [selected, setSelected] = useState<Sale | null>(null);
 
   const sales = state.sales
@@ -150,6 +151,26 @@ export function SalesHistoryScreen({
                 }}
               >
                 Void Sale
+              </button>
+            )}
+            {isOwner && (
+              <button
+                className="btn btn-danger btn-block"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Permanently delete Sale #${selected.id}? Stock and any linked utang charge will be restored.`,
+                    )
+                  ) {
+                    deleteSale(selected.id);
+                    setSelected(null);
+                    onToast(`Sale #${selected.id} deleted`);
+                  }
+                }}
+              >
+                <Trash2 size={17} />
+                Delete Sale
               </button>
             )}
           </div>

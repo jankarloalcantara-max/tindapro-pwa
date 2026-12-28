@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, X } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../store/StoreContext';
 import { fmtDateTime, peso, round2 } from '../utils/format';
@@ -19,7 +19,7 @@ export function ExpensesScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchId, addExpense } = useStore();
+  const { state, branchId, isOwner, addExpense, deleteExpense } = useStore();
   const [showAdd, setShowAdd] = useState(false);
   const [cat, setCat] = useState(EXPENSE_CATS[0]);
   const [amt, setAmt] = useState('');
@@ -72,6 +72,21 @@ export function ExpensesScreen({
                   </div>
                 </div>
                 <strong>{peso(e.amount)}</strong>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-dark"
+                    aria-label="Delete expense"
+                    onClick={() => {
+                      if (window.confirm(`Delete this expense (${e.category} · ${peso(e.amount)})?`)) {
+                        deleteExpense(e.id);
+                        onToast('Expense deleted');
+                      }
+                    }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
               </div>
             ))}
           </div>

@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   MessageCircle,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -20,7 +21,16 @@ export function UtangScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchCustomers, totalUtangOutstanding, saveCustomer, addUtangEntry } = useStore();
+  const {
+    state,
+    branchCustomers,
+    totalUtangOutstanding,
+    isOwner,
+    saveCustomer,
+    deleteCustomer,
+    addUtangEntry,
+    deleteUtangEntry,
+  } = useStore();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
   const [showAddCust, setShowAddCust] = useState(false);
@@ -213,9 +223,31 @@ export function UtangScreen({
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{selected.name}</h2>
-              <button className="icon-btn icon-btn-dark" onClick={() => setSelectedId(null)}>
-                <X size={20} />
-              </button>
+              <div className="row">
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-dark"
+                    aria-label="Delete customer"
+                    onClick={() => {
+                      const extra =
+                        entries.length > 0
+                          ? ` and all ${entries.length} ledger entr${entries.length === 1 ? 'y' : 'ies'} (balance ${peso(selected.balance)})`
+                          : '';
+                      if (window.confirm(`Delete "${selected.name}"${extra}?`)) {
+                        deleteCustomer(selected.id);
+                        setSelectedId(null);
+                        onToast('Customer deleted');
+                      }
+                    }}
+                  >
+                    <Trash2 size={19} />
+                  </button>
+                )}
+                <button className="icon-btn icon-btn-dark" onClick={() => setSelectedId(null)}>
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             <div style={{ textAlign: 'center', marginBottom: 12 }}>
@@ -323,47 +355,71 @@ export function UtangScreen({
                 const linkedSale =
                   e.saleId !== null ? state.sales.find((s) => s.id === e.saleId) : undefined;
                 const canExpand = Boolean(linkedSale && linkedSale.items.length > 0);
+                const canDeleteEntry =
+                  isOwner && (e.saleId === null || !linkedSale || linkedSale.voided);
                 const isExpanded = expandedEntryId === e.id;
                 return (
                   <div
                     key={e.id}
                     style={{ borderBottom: '1px solid var(--border)', padding: '6px 0' }}
                   >
-                    <button
-                      type="button"
-                      className="row-between"
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '4px 0',
-                        cursor: canExpand ? 'pointer' : 'default',
-                      }}
-                      onClick={() => {
-                        if (canExpand) setExpandedEntryId(isExpanded ? null : e.id);
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600 }} className="row">
-                          <span>{isPay ? 'Payment' : 'Charge'}</span>
-                          {canExpand &&
-                            (isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />)}
+                    <div className="row-between">
+                      <button
+                        type="button"
+                        className="row-between"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          padding: '4px 0',
+                          cursor: canExpand ? 'pointer' : 'default',
+                        }}
+                        onClick={() => {
+                          if (canExpand) setExpandedEntryId(isExpanded ? null : e.id);
+                        }}
+                      >
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600 }} className="row">
+                            <span>{isPay ? 'Payment' : 'Charge'}</span>
+                            {canExpand &&
+                              (isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />)}
+                          </div>
+                          <div className="list-sub">
+                            {[
+                              fmtDateTime(e.createdAt),
+                              e.dueDate ? `Due: ${e.dueDate}` : '',
+                              e.note,
+                              canExpand ? `${linkedSale!.items.length} item(s) — tap` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
                         </div>
-                        <div className="list-sub">
-                          {[
-                            fmtDateTime(e.createdAt),
-                            e.dueDate ? `Due: ${e.dueDate}` : '',
-                            e.note,
-                            canExpand ? `${linkedSale!.items.length} item(s) — tap` : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                      </div>
-                      <strong className={`tabular ${isPay ? 'text-primary' : 'text-danger'}`}>
-                        {isPay ? '-' : '+'}
-                        {peso(e.amount)}
-                      </strong>
-                    </button>
+                        <strong className={`tabular ${isPay ? 'text-primary' : 'text-danger'}`}>
+                          {isPay ? '-' : '+'}
+                          {peso(e.amount)}
+                        </strong>
+                      </button>
+                      {canDeleteEntry && (
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-dark"
+                          aria-label="Delete entry"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Delete this ${isPay ? 'payment' : 'charge'} (${peso(e.amount)})?`,
+                              )
+                            ) {
+                              deleteUtangEntry(e.id);
+                              onToast('Entry deleted');
+                            }
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
                     {isExpanded && linkedSale && (
                       <div className="ledger-items">
                         {linkedSale.items.map((it) => (

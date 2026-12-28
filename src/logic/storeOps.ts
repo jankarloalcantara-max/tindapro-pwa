@@ -596,6 +596,137 @@ export function opUpdateSettings(
   return s;
 }
 
+export function opDeleteProduct(
+  prev: StoreState,
+  actor: StaffUser | null,
+  productId: number,
+): StoreState {
+  requireOwner(actor, 'delete products');
+  const s = clone(prev);
+  s.products = s.products.filter((p) => p.id !== productId);
+  s.stockMoves = s.stockMoves.filter((m) => m.productId !== productId);
+  for (const sale of s.sales) {
+    for (const it of sale.items) {
+      if (it.productId === productId) it.productId = null;
+    }
+  }
+  return s;
+}
+
+export function opDeleteStockMove(
+  prev: StoreState,
+  actor: StaffUser | null,
+  moveId: number,
+): StoreState {
+  requireOwner(actor, 'delete stock entries');
+  const s = clone(prev);
+  const move = s.stockMoves.find((m) => m.id === moveId);
+  if (!move || move.reason === 'sale' || move.reason === 'void') return s;
+  const prod = s.products.find((p) => p.id === move.productId);
+  if (prod) {
+    prod.stock = Math.round((prod.stock - move.qtyDelta) * 10000) / 10000;
+  }
+  s.stockMoves = s.stockMoves.filter((m) => m.id !== moveId);
+  return s;
+}
+
+export function opDeleteSale(
+  prev: StoreState,
+  actor: StaffUser | null,
+  saleId: number,
+): StoreState {
+  requireOwner(actor, 'delete sales');
+  const s = clone(prev);
+  const sale = s.sales.find((x) => x.id === saleId);
+  if (!sale) return s;
+  if (!sale.voided) {
+    for (const it of sale.items) {
+      if (it.productId !== null) {
+        const prod = s.products.find((p) => p.id === it.productId);
+        if (prod) {
+          prod.stock = Math.round((prod.stock + it.qty) * 10000) / 10000;
+        }
+      }
+    }
+  }
+  const saleNote = `Sale #${saleId}`;
+  const voidNote = `Void sale #${saleId}`;
+  s.stockMoves = s.stockMoves.filter((m) => m.note !== saleNote && m.note !== voidNote);
+  s.utangEntries = s.utangEntries.filter((e) => e.saleId !== saleId);
+  s.sales = s.sales.filter((x) => x.id !== saleId);
+  return s;
+}
+
+export function opDeleteCustomer(
+  prev: StoreState,
+  actor: StaffUser | null,
+  customerId: number,
+): StoreState {
+  requireOwner(actor, 'delete customers');
+  const s = clone(prev);
+  s.customers = s.customers.filter((c) => c.id !== customerId);
+  s.utangEntries = s.utangEntries.filter((e) => e.customerId !== customerId);
+  for (const sale of s.sales) {
+    if (sale.customerId === customerId) sale.customerId = null;
+  }
+  return s;
+}
+
+export function opDeleteUtangEntry(
+  prev: StoreState,
+  actor: StaffUser | null,
+  entryId: number,
+): StoreState {
+  requireOwner(actor, 'delete utang entries');
+  const s = clone(prev);
+  s.utangEntries = s.utangEntries.filter((e) => e.id !== entryId);
+  return s;
+}
+
+export function opDeleteExpense(
+  prev: StoreState,
+  actor: StaffUser | null,
+  expenseId: number,
+): StoreState {
+  requireOwner(actor, 'delete expenses');
+  const s = clone(prev);
+  s.expenses = s.expenses.filter((e) => e.id !== expenseId);
+  return s;
+}
+
+export function opDeleteEService(
+  prev: StoreState,
+  actor: StaffUser | null,
+  eserviceId: number,
+): StoreState {
+  requireOwner(actor, 'delete e-service logs');
+  const s = clone(prev);
+  s.eservices = s.eservices.filter((e) => e.id !== eserviceId);
+  return s;
+}
+
+export function opDeleteCashMovement(
+  prev: StoreState,
+  actor: StaffUser | null,
+  movementId: number,
+): StoreState {
+  requireOwner(actor, 'delete cash movements');
+  const s = clone(prev);
+  s.cashMovements = s.cashMovements.filter((m) => m.id !== movementId);
+  return s;
+}
+
+export function opDeleteCashSession(
+  prev: StoreState,
+  actor: StaffUser | null,
+  sessionId: number,
+): StoreState {
+  requireOwner(actor, 'delete cash shifts');
+  const s = clone(prev);
+  s.cashSessions = s.cashSessions.filter((cs) => cs.id !== sessionId);
+  return s;
+}
+
 const REQUIRED_ARRAY_KEYS: Array<keyof StoreState> = [
   'branches',
   'users',

@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, X } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { calcChange } from '../logic/pricing';
 import { useStore } from '../store/StoreContext';
@@ -12,7 +12,7 @@ export function EServicesScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchId, addEService } = useStore();
+  const { state, branchId, isOwner, addEService, deleteEService } = useStore();
   const [showAdd, setShowAdd] = useState(false);
   const [kind, setKind] = useState<EServiceKind>('gcash_in');
   const [amt, setAmt] = useState('');
@@ -98,6 +98,25 @@ export function EServicesScreen({
                     Fee: {peso(e.fee)}
                   </div>
                 </div>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-dark"
+                    aria-label="Delete e-service log"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Delete this e-service log (${eserviceKindLabel(e.kind)} · ${peso(e.amount)})?`,
+                        )
+                      ) {
+                        deleteEService(e.id);
+                        onToast('Transaction deleted');
+                      }
+                    }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
               </div>
             ))}
           </div>

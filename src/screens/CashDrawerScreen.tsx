@@ -1,4 +1,4 @@
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../store/StoreContext';
 import { fmtDateTime, peso, round2 } from '../utils/format';
@@ -13,10 +13,13 @@ export function CashDrawerScreen({
   const {
     state,
     branchId,
+    isOwner,
     drawerSummary: sum,
     openCashSession,
     closeCashSession,
     addCashMovement,
+    deleteCashMovement,
+    deleteCashSession,
   } = useStore();
 
   const [modal, setModal] = useState<'open' | 'close' | 'in' | 'out' | null>(null);
@@ -103,15 +106,34 @@ export function CashDrawerScreen({
                 Open Shift
               </button>
             ) : (
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  setAmt(sum.expected.toFixed(2));
-                  setModal('close');
-                }}
-              >
-                Close Shift
-              </button>
+              <>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setAmt(sum.expected.toFixed(2));
+                    setModal('close');
+                  }}
+                >
+                  Close Shift
+                </button>
+                {isOwner && (
+                  <button
+                    className="btn btn-danger"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Delete this open shift (opened ${fmtDateTime(sum.session!.openedAt)})?`,
+                        )
+                      ) {
+                        deleteCashSession(sum.session!.id);
+                        onToast('Shift deleted');
+                      }
+                    }}
+                  >
+                    <Trash2 size={16} /> Delete Shift
+                  </button>
+                )}
+              </>
             )}
             <button
               className="btn btn-outline"
@@ -155,6 +177,22 @@ export function CashDrawerScreen({
                 <strong className={m.type === 'in' ? 'text-primary' : 'text-danger'}>
                   {peso(m.amount)}
                 </strong>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-dark"
+                    aria-label="Delete cash movement"
+                    onClick={() => {
+                      const label = m.type === 'in' ? 'Cash In' : 'Cash Out';
+                      if (window.confirm(`Delete this ${label} entry (${peso(m.amount)})?`)) {
+                        deleteCashMovement(m.id);
+                        onToast('Movement deleted');
+                      }
+                    }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -171,6 +209,25 @@ export function CashDrawerScreen({
                     <div className="list-sub">Opening: {peso(s.openingCash)}</div>
                   </div>
                   <strong>Counted: {peso(s.countedCash ?? 0)}</strong>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-dark"
+                      aria-label="Delete closed shift"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete closed shift record from ${fmtDateTime(s.openedAt)}?`,
+                          )
+                        ) {
+                          deleteCashSession(s.id);
+                          onToast('Shift deleted');
+                        }
+                      }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

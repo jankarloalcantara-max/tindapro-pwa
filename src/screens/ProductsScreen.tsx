@@ -13,7 +13,16 @@ export function ProductsScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchProducts, isOwner, saveProduct, adjustStock, addCategory } = useStore();
+  const {
+    state,
+    branchProducts,
+    isOwner,
+    saveProduct,
+    deleteProduct,
+    adjustStock,
+    deleteStockMove,
+    addCategory,
+  } = useStore();
   const [search, setSearch] = useState('');
   const [scannerTarget, setScannerTarget] = useState<'filter' | 'form' | null>(null);
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
@@ -496,6 +505,27 @@ export function ProductsScreen({
             <button type="submit" className="btn btn-primary btn-block">
               Save Product
             </button>
+            {editing !== 'new' && (
+              <button
+                type="button"
+                className="btn btn-danger btn-block"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Delete "${editing.name}"? Past sales history will be kept.`,
+                    )
+                  ) {
+                    deleteProduct(editing.id);
+                    setEditing(null);
+                    onToast('Product deleted');
+                  }
+                }}
+              >
+                <Trash2 size={17} />
+                Delete Product
+              </button>
+            )}
           </form>
         </div>
       )}
@@ -571,7 +601,7 @@ export function ProductsScreen({
             ) : (
               moves.map((m) => (
                 <div className="row-between" key={m.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-                  <div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600 }}>
                       {m.qtyDelta >= 0 ? '+' : ''}
                       {fmtQty(m.qtyDelta)} ({m.reason})
@@ -582,6 +612,25 @@ export function ProductsScreen({
                     </div>
                   </div>
                   <span>{peso(m.unitCost)}</span>
+                  {isOwner && m.reason !== 'sale' && m.reason !== 'void' && (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-dark"
+                      aria-label="Delete stock entry"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Remove this ${m.reason} entry (${m.qtyDelta >= 0 ? '+' : ''}${fmtQty(m.qtyDelta)}) and reverse stock?`,
+                          )
+                        ) {
+                          deleteStockMove(m.id);
+                          onToast('Stock entry removed');
+                        }
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               ))
             )}
