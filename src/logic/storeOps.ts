@@ -30,7 +30,7 @@ export function createEmptyState(): StoreState {
     settings: {
       storeName: 'TindaPro',
       activeBranchId: 0,
-      lockEnabled: true,
+      lockEnabled: false,
       expiryWarnDays: 7,
     },
     branches: [],
@@ -66,7 +66,7 @@ function clone<T>(x: T): T {
 
 export function opCompleteOnboarding(
   prev: StoreState,
-  params: { storeName: string; branchName: string; ownerName: string; pin: string },
+  params: { storeName: string; branchName: string; ownerName: string; pin?: string },
 ): { state: StoreState; user: StaffUser } {
   const s = clone(prev);
   const branchId = allocId(s);
@@ -76,7 +76,7 @@ export function opCompleteOnboarding(
     id: allocId(s),
     name: params.ownerName.trim(),
     role: 'owner',
-    pinHash: hashPin(params.pin.trim()),
+    pinHash: hashPin((params.pin ?? '1234').trim() || '1234'),
     active: true,
   };
   s.users.push(user);

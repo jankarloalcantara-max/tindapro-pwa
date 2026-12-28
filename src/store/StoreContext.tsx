@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { loadStoreState, requestPersistentStorage, saveStoreState } from '../db/storage';
 import { computeAlerts, customerBalance, isCustomerOverdue, StoreAlerts } from '../logic/alerts';
 import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
@@ -74,7 +74,7 @@ interface StoreContextValue {
     storeName: string;
     branchName: string;
     ownerName: string;
-    pin: string;
+    pin?: string;
   }) => Promise<void>;
   loginWithPin: (user: StaffUser, pin: string) => boolean;
   lock: () => void;
@@ -163,12 +163,15 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+function pickDefaultUser(users: StaffUser[]): StaffUser | null {
+  return users.find((u) => u.active && u.role === 'owner') ?? users.find((u) => u.active) ?? null;
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<StoreState>(() => createEmptyState());
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
   const [locked, setLocked] = useState(false);
-  const hiddenAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -177,7 +180,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         setState(loaded);
         const onboarded = loaded.branches.length > 0 && loaded.users.length > 0;
-        setLocked(onboarded && loaded.settings.lockEnabled);
+        if (onboarded) {
+          setCurrentUser(pickDefaultUser(loaded.users));
+        }
+        setLocked(false);
         setReady(true);
         void requestPersistentStorage();
       })
@@ -189,28 +195,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
-
-  // Auto-lock when returning from background after >60s.
-  useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') {
-        hiddenAtRef.current = Date.now();
-      } else if (document.visibilityState === 'visible') {
-        const hid = hiddenAtRef.current;
-        hiddenAtRef.current = null;
-        if (
-          hid !== null &&
-          Date.now() - hid > 60_000 &&
-          state.branches.length > 0 &&
-          state.settings.lockEnabled
-        ) {
-          setLocked(true);
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [state.branches.length, state.settings.lockEnabled]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = state.settings.darkMode ? 'dark' : 'light';
@@ -329,7 +313,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return true;
     },
     lock: () => {
-      if (!needsOnboarding && state.settings.lockEnabled) setLocked(true);
+      if (!needsOnboarding) setLocked(true);
     },
     logout: () => {
       setCurrentUser(null);
@@ -420,11 +404,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       const restored = opParseAndValidateBackup(jsonText);
       commit(restored);
-      const stillExists = restored.users.find((u) => u.id === currentUser.id && u.active);
-      if (!stillExists) {
-        setCurrentUser(null);
-        setLocked(true);
-      }
+      setCurrentUser(pickDefaultUser(restored.users));
+      setLocked(false);
     },
   };
 

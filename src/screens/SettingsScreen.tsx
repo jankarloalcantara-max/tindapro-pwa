@@ -146,15 +146,6 @@ export function SettingsScreen({
               </button>
             </div>
           </div>
-          <label className="row" style={{ fontWeight: 600, marginBottom: 10 }}>
-            <input
-              type="checkbox"
-              checked={state.settings.lockEnabled}
-              onChange={(e) => updateSettings({ lockEnabled: e.target.checked })}
-              style={{ width: 20, height: 20 }}
-            />
-            Require PIN lock on launch &amp; after 60s background
-          </label>
           <label className="row" style={{ fontWeight: 600 }}>
             <input
               type="checkbox"

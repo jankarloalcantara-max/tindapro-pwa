@@ -7,8 +7,6 @@ export function OnboardingScreen() {
   const [storeName, setStoreName] = useState('My Sari-Sari Store');
   const [branchName, setBranchName] = useState('Main Branch');
   const [ownerName, setOwnerName] = useState('Owner');
-  const [pin, setPin] = useState('');
-  const [pin2, setPin2] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -18,18 +16,10 @@ export function OnboardingScreen() {
       setError('Please fill out all store fields.');
       return;
     }
-    if (!/^\d{4,6}$/.test(pin.trim())) {
-      setError('PIN must be 4 to 6 digits.');
-      return;
-    }
-    if (pin.trim() !== pin2.trim()) {
-      setError('PINs do not match.');
-      return;
-    }
     setSaving(true);
     setError('');
     try {
-      await completeOnboarding({ storeName, branchName, ownerName, pin });
+      await completeOnboarding({ storeName, branchName, ownerName });
     } finally {
       setSaving(false);
     }
@@ -57,32 +47,6 @@ export function OnboardingScreen() {
         <div className="field">
           <label>Owner Name</label>
           <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required />
-        </div>
-        <div className="field-row">
-          <div className="field">
-            <label>PIN (4–6 digits)</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-              placeholder="••••"
-              required
-            />
-          </div>
-          <div className="field">
-            <label>Confirm PIN</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={pin2}
-              onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))}
-              placeholder="••••"
-              required
-            />
-          </div>
         </div>
 
         {error && (
