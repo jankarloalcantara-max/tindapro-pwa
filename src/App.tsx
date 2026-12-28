@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { BottomNav } from './components/BottomNav';
 import { AlertsScreen } from './screens/AlertsScreen';
 import { CashDrawerScreen } from './screens/CashDrawerScreen';
 import { EServicesScreen } from './screens/EServicesScreen';
@@ -81,9 +82,18 @@ export function App() {
     }
   }
 
+  const showBottomNav = !needsOnboarding && !locked && Boolean(currentUser) && screen !== 'pos';
+
   return (
     <>
-      {view}
+      <div className={showBottomNav ? 'has-bottom-nav' : undefined}>{view}</div>
+      {showBottomNav && (
+        <BottomNav
+          active={screen}
+          isOwner={currentUser?.role === 'owner'}
+          onNavigate={setScreen}
+        />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </>
   );

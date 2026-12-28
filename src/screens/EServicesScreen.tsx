@@ -60,7 +60,7 @@ export function EServicesScreen({
         </div>
       </header>
 
-      <main className="page-body" style={{ paddingBottom: 88 }}>
+      <main className="page-body has-fab">
         <div className="card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', textAlign: 'center' }}>
           <div>
             <div className="list-sub">Today&apos;s Volume</div>

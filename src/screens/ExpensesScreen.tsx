@@ -52,7 +52,7 @@ export function ExpensesScreen({
         </div>
       </header>
 
-      <main className="page-body" style={{ paddingBottom: 88 }}>
+      <main className="page-body has-fab">
         <div className="card row-between">
           <span style={{ fontWeight: 600 }}>Recorded Expenses</span>
           <span style={{ fontSize: 18, fontWeight: 800 }}>{peso(total)}</span>

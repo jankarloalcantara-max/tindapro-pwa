@@ -2,21 +2,20 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  ChevronRight,
   Download,
   Lock,
   Package,
-  PiggyBank,
   Receipt,
   Settings,
   ShoppingBasket,
   ShoppingCart,
   Smartphone,
   TrendingDown,
-  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
-import { dayKey, peso } from '../utils/format';
+import { dayKey, fmtCount, peso } from '../utils/format';
 
 export type ScreenName =
   | 'home'
@@ -40,6 +39,7 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
     isOwner,
     todayStats,
     totalUtangOutstanding,
+    stockSummary,
     drawerSummary,
     alerts,
     marketList,
@@ -76,17 +76,15 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
     bg: string;
     badge?: number;
   }> = [
-    { id: 'products', label: 'Products', icon: <Package size={22} />, tint: '#2e7d32', bg: '#e8f5e9' },
-    { id: 'utang', label: 'Utang', icon: <BookOpen size={22} />, tint: '#d84315', bg: '#fbe9e7' },
-    { id: 'eservices', label: 'E-Services', icon: <Smartphone size={22} />, tint: '#1565c0', bg: '#e3f2fd' },
-    { id: 'market', label: 'Market List', icon: <ShoppingBasket size={22} />, tint: '#ef6c00', bg: '#fff3e0' },
-    { id: 'drawer', label: 'Drawer', icon: <Wallet size={22} />, tint: '#283593', bg: '#e8eaf6' },
-    { id: 'expenses', label: 'Expenses', icon: <TrendingDown size={22} />, tint: '#c62828', bg: '#fdecea' },
-    { id: 'sales', label: 'Sales Log', icon: <Receipt size={22} />, tint: '#00695c', bg: '#e0f2f1' },
+    { id: 'eservices', label: 'E-Services', icon: <Smartphone size={21} />, tint: '#1565c0', bg: '#e3f2fd' },
+    { id: 'market', label: 'Market', icon: <ShoppingBasket size={21} />, tint: '#ef6c00', bg: '#fff3e0' },
+    { id: 'drawer', label: 'Drawer', icon: <Wallet size={21} />, tint: '#283593', bg: '#e8eaf6' },
+    { id: 'expenses', label: 'Expenses', icon: <TrendingDown size={21} />, tint: '#c62828', bg: '#fdecea' },
+    { id: 'sales', label: 'Sales Log', icon: <Receipt size={21} />, tint: '#00695c', bg: '#e0f2f1' },
     {
       id: 'alerts',
       label: 'Alerts',
-      icon: <Bell size={22} />,
+      icon: <Bell size={21} />,
       tint: '#ad1457',
       bg: '#fce4ec',
       badge: alerts.totalCount,
@@ -95,15 +93,15 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
   if (isOwner) {
     tiles.push({
       id: 'reports',
-      label: 'Reports',
-      icon: <BarChart3 size={22} />,
+      label: 'Summary',
+      icon: <BarChart3 size={21} />,
       tint: '#6a1b9a',
       bg: '#f3e5f5',
     });
     tiles.push({
       id: 'settings',
       label: 'Settings',
-      icon: <Settings size={22} />,
+      icon: <Settings size={21} />,
       tint: '#37474f',
       bg: '#eceff1',
     });
@@ -155,42 +153,47 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
           </button>
         )}
 
-        <div className="kpi-grid">
-          <div className="kpi-card">
-            <div className="kpi-label">
-              <span className="kpi-icon" style={{ background: '#e8f5e9', color: '#2e7d32' }}>
-                <TrendingUp size={14} />
-              </span>
-              Today&apos;s Sales
+        <section className="hero-card" aria-label="Today's summary">
+          <div className="hero-top">
+            <div>
+              <div className="hero-eyebrow">Today&apos;s Sales</div>
+              <div className="hero-amount tabular">{peso(todayStats.revenue)}</div>
             </div>
-            <div className="kpi-val text-primary tabular">{peso(todayStats.revenue)}</div>
+            <span className="hero-pill tabular">{todayStats.count} sales</span>
           </div>
+          <div className="hero-stats">
+            {isOwner ? (
+              <div className="hero-stat">
+                <span className="hero-stat-label">Today&apos;s Profit</span>
+                <span className="hero-stat-val tabular">{peso(todayStats.profit)}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="hero-stat"
+                onClick={() => onNavigate('market')}
+              >
+                <span className="hero-stat-label">Market List</span>
+                <span className="hero-stat-val tabular">{marketList.length} items</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="hero-stat"
+              onClick={() => onNavigate('drawer')}
+            >
+              <span className="hero-stat-label">Drawer Expected</span>
+              <span className="hero-stat-val tabular">{peso(drawerSummary.expected)}</span>
+            </button>
+          </div>
+        </section>
 
-          {isOwner ? (
-            <div className="kpi-card">
-              <div className="kpi-label">
-                <span className="kpi-icon" style={{ background: '#e0f2f1', color: '#00796b' }}>
-                  <PiggyBank size={14} />
-                </span>
-                Today&apos;s Profit
-              </div>
-              <div className="kpi-val tabular" style={{ color: '#00796b' }}>
-                {peso(todayStats.profit)}
-              </div>
-            </div>
-          ) : (
-            <div className="kpi-card">
-              <div className="kpi-label">
-                <span className="kpi-icon" style={{ background: '#fff3e0', color: '#ef6c00' }}>
-                  <ShoppingBasket size={14} />
-                </span>
-                Market List
-              </div>
-              <div className="kpi-val text-warn tabular">{marketList.length} items</div>
-            </div>
-          )}
-
-          <div className="kpi-card">
+        <div className="kpi-grid">
+          <button
+            type="button"
+            className="kpi-card kpi-tap"
+            onClick={() => onNavigate('utang')}
+          >
             <div className="kpi-label">
               <span className="kpi-icon" style={{ background: '#fbe9e7', color: '#d84315' }}>
                 <BookOpen size={14} />
@@ -200,26 +203,67 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
             <div className="kpi-val tabular" style={{ color: '#d84315' }}>
               {peso(totalUtangOutstanding)}
             </div>
-          </div>
+            <div className="kpi-sub">Tap to view ledger</div>
+          </button>
 
-          <div className="kpi-card">
+          <button
+            type="button"
+            className="kpi-card kpi-tap"
+            onClick={() => onNavigate('products')}
+          >
             <div className="kpi-label">
-              <span className="kpi-icon" style={{ background: '#e8eaf6', color: '#3949ab' }}>
-                <Wallet size={14} />
+              <span className="kpi-icon" style={{ background: '#e8f5e9', color: '#2e7d32' }}>
+                <Package size={14} />
               </span>
-              Drawer Expected
+              Total Stock
             </div>
-            <div className="kpi-val tabular" style={{ color: '#3949ab' }}>
-              {peso(drawerSummary.expected)}
+            <div className="kpi-val text-primary tabular">
+              {fmtCount(stockSummary.totalUnits)} units
             </div>
-          </div>
+            <div className="kpi-sub">
+              {fmtCount(stockSummary.productCount)} items
+              {stockSummary.outOfStockCount > 0 ? (
+                <span className="text-danger"> · {stockSummary.outOfStockCount} out</span>
+              ) : null}
+            </div>
+          </button>
         </div>
 
+        {isOwner && (
+          <button
+            type="button"
+            className="stock-card"
+            onClick={() => onNavigate('products')}
+          >
+            <div className="stock-card-head">
+              <span>Store Stock Value</span>
+              <span className="stock-card-link">
+                Inventory <ChevronRight size={15} />
+              </span>
+            </div>
+            <div className="stock-card-grid">
+              <div>
+                <div className="stock-card-label">Capital (Cost)</div>
+                <div className="stock-card-val tabular">{peso(stockSummary.costValue)}</div>
+              </div>
+              <div>
+                <div className="stock-card-label">Retail Value</div>
+                <div className="stock-card-val text-primary tabular">
+                  {peso(stockSummary.retailValue)}
+                </div>
+              </div>
+            </div>
+          </button>
+        )}
+
         <button className="btn btn-primary btn-sell" onClick={() => onNavigate('pos')}>
-          <ShoppingCart size={24} />
-          SELL
+          <ShoppingCart size={22} />
+          Start Selling
         </button>
 
+        <div className="section-label" style={{ marginTop: 4 }}>
+          Quick Tools
+        </div>
         <div className="nav-grid">
           {tiles.map((t) => (
             <button key={t.id} className="nav-tile" onClick={() => onNavigate(t.id)}>

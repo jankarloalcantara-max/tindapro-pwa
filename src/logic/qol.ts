@@ -1,4 +1,4 @@
-import { Sale } from '../types';
+import { Product, Sale } from '../types';
 import { fmtQty, peso, round2 } from '../utils/format';
 
 export interface CategoryAccent {
@@ -103,6 +103,47 @@ export function needsBackupReminder(
   if (Number.isNaN(lastMs)) return { show: true, daysAgo: null };
   const days = Math.floor((now.getTime() - lastMs) / 86_400_000);
   return { show: days >= 7, daysAgo: Math.max(0, days) };
+}
+
+export interface StockSummary {
+  productCount: number;
+  inStockCount: number;
+  outOfStockCount: number;
+  totalUnits: number;
+  costValue: number;
+  retailValue: number;
+  potentialProfit: number;
+}
+
+export function computeStockSummary(products: Product[]): StockSummary {
+  let productCount = 0;
+  let inStockCount = 0;
+  let outOfStockCount = 0;
+  let totalUnits = 0;
+  let costValue = 0;
+  let retailValue = 0;
+  for (const p of products) {
+    if (!p.active) continue;
+    productCount += 1;
+    const rawQty = Number(p.stock) || 0;
+    if (rawQty > 0) inStockCount += 1;
+    else outOfStockCount += 1;
+    const qty = Math.max(0, rawQty);
+    totalUnits += qty;
+    costValue += qty * (Number(p.cost) || 0);
+    retailValue += qty * (Number(p.price) || 0);
+  }
+  const roundedCost = round2(costValue);
+  const roundedRetail = round2(retailValue);
+  return {
+    productCount,
+    inStockCount,
+    outOfStockCount,
+    totalUnits: round2(totalUnits),
+    costValue: roundedCost,
+    retailValue: roundedRetail,
+    potentialProfit: round2(roundedRetail - roundedCost),
+  };
 }
 
 export function addCashBill(currentStr: string, billAmount: number): string {

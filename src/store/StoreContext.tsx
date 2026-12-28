@@ -3,7 +3,7 @@ import { loadStoreState, requestPersistentStorage, saveStoreState } from '../db/
 import { computeAlerts, customerBalance, isCustomerOverdue, StoreAlerts } from '../logic/alerts';
 import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
 import { buildMarketList, MarketListItem } from '../logic/marketList';
-import { getTopSellerIds, needsBackupReminder } from '../logic/qol';
+import { computeStockSummary, getTopSellerIds, needsBackupReminder, StockSummary } from '../logic/qol';
 import { computeReport, ReportData } from '../logic/reports';
 import {
   createEmptyState,
@@ -63,6 +63,7 @@ interface StoreContextValue {
   branchProducts: Product[];
   branchCustomers: CustomerView[];
   totalUtangOutstanding: number;
+  stockSummary: StockSummary;
   alerts: StoreAlerts;
   marketList: MarketListItem[];
   drawerSummary: DrawerSummary;
@@ -260,6 +261,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [branchProducts, state.customers, branchId, branchUtang, state.settings.expiryWarnDays],
   );
 
+  const stockSummary = useMemo(() => computeStockSummary(branchProducts), [branchProducts]);
+
   const marketList = useMemo(() => buildMarketList(branchProducts), [branchProducts]);
   const drawerSummary = useMemo(() => computeDrawerSummary(state, branchId), [state, branchId]);
   const topSellerIds = useMemo(
@@ -294,6 +297,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     branchProducts,
     branchCustomers,
     totalUtangOutstanding,
+    stockSummary,
     alerts,
     marketList,
     drawerSummary,

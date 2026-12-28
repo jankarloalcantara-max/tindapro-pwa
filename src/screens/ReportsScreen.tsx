@@ -2,12 +2,12 @@ import { ArrowLeft } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DailyBarChart } from '../components/DailyBarChart';
 import { useStore } from '../store/StoreContext';
-import { dayKey, fmtQty, peso } from '../utils/format';
+import { dayKey, fmtCount, fmtQty, peso } from '../utils/format';
 
 type RangeKey = 'today' | 'week' | 'month' | 'custom';
 
 export function ReportsScreen({ onBack }: { onBack: () => void }) {
-  const { isOwner, getReport } = useStore();
+  const { isOwner, getReport, stockSummary } = useStore();
   const today = useMemo(() => {
     const n = new Date();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
@@ -139,6 +139,34 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
           <div className="kv-row"><span>Cash Sales</span><span>{peso(d.byPayment.cash ?? 0)}</span></div>
           <div className="kv-row"><span>GCash Sales</span><span>{peso(d.byPayment.gcash ?? 0)}</span></div>
           <div className="kv-row"><span>Utang Sales</span><span>{peso(d.byPayment.utang ?? 0)}</span></div>
+        </div>
+
+        <div className="card">
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Store Stock Summary</div>
+          <div className="kv-row">
+            <span>Total Stock Units</span>
+            <strong>{fmtCount(stockSummary.totalUnits)} units</strong>
+          </div>
+          <div className="kv-row">
+            <span>Active Products</span>
+            <span>
+              {fmtCount(stockSummary.productCount)} ({fmtCount(stockSummary.inStockCount)} in stock ·{' '}
+              {fmtCount(stockSummary.outOfStockCount)} out)
+            </span>
+          </div>
+          <div style={{ borderTop: '1px solid var(--border)', margin: '6px 0' }} />
+          <div className="kv-row">
+            <span>Inventory Cost (Capital)</span>
+            <span>{peso(stockSummary.costValue)}</span>
+          </div>
+          <div className="kv-row">
+            <span>Inventory Retail Value</span>
+            <span>{peso(stockSummary.retailValue)}</span>
+          </div>
+          <div className="kv-row" style={{ fontWeight: 700 }}>
+            <span>Potential Gross Profit</span>
+            <span className="text-primary">{peso(stockSummary.potentialProfit)}</span>
+          </div>
         </div>
 
         {d.dailyRevenue.length > 0 && (

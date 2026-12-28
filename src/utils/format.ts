@@ -21,6 +21,14 @@ export function peso(amount: number): string {
   return pesoFmt.format(Number.isFinite(amount) ? amount : 0);
 }
 
+const countFmt = new Intl.NumberFormat('en-PH', {
+  maximumFractionDigits: 2,
+});
+
+export function fmtCount(n: number): string {
+  return countFmt.format(Number.isFinite(n) ? n : 0);
+}
+
 export function fmtQty(q: number): string {
   return Math.abs(q - Math.round(q)) < 1e-6 ? String(Math.round(q)) : q.toFixed(2);
 }

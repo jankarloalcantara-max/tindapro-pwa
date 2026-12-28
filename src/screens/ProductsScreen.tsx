@@ -172,7 +172,7 @@ export function ProductsScreen({
         </button>
       </header>
 
-      <main className="page-body" style={{ paddingBottom: 88 }}>
+      <main className="page-body has-fab">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}

@@ -6,11 +6,13 @@ import { calcChange, cartTotals, unitPrice } from './pricing';
 import {
   addCashBill,
   categoryColor,
+  computeStockSummary,
   formatUtangReminder,
   getTopSellerIds,
   needsBackupReminder,
   qtyFromPesoAmount,
 } from './qol';
+import { fmtCount } from '../utils/format';
 import { computeReport } from './reports';
 import {
   createEmptyState,
@@ -403,5 +405,84 @@ describe('qol helpers', () => {
       image: null,
     });
     expect(s4.products[0].image).toBeNull();
+  });
+
+  it('computes store stock summary ignoring inactive and clamping negative stock', () => {
+    const summary = computeStockSummary([
+      {
+        id: 1,
+        branchId: 1,
+        name: 'Rice',
+        barcode: '',
+        categoryId: null,
+        unit: 'kg',
+        cost: 40,
+        price: 55,
+        stock: 10.5,
+        reorderLevel: 2,
+        expiryDate: null,
+        active: true,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+      {
+        id: 2,
+        branchId: 1,
+        name: 'Sardines',
+        barcode: '',
+        categoryId: null,
+        unit: 'can',
+        cost: 20,
+        price: 25,
+        stock: 0,
+        reorderLevel: 3,
+        expiryDate: null,
+        active: true,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+      {
+        id: 3,
+        branchId: 1,
+        name: 'Oversold Item',
+        barcode: '',
+        categoryId: null,
+        unit: 'pc',
+        cost: 5,
+        price: 10,
+        stock: -2,
+        reorderLevel: 0,
+        expiryDate: null,
+        active: true,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+      {
+        id: 4,
+        branchId: 1,
+        name: 'Archived Item',
+        barcode: '',
+        categoryId: null,
+        unit: 'pc',
+        cost: 100,
+        price: 200,
+        stock: 50,
+        reorderLevel: 0,
+        expiryDate: null,
+        active: false,
+        createdAt: '2026-01-01',
+        tiers: [],
+      },
+    ]);
+    expect(summary).toEqual({
+      productCount: 3,
+      inStockCount: 1,
+      outOfStockCount: 2,
+      totalUnits: 10.5,
+      costValue: 420,
+      retailValue: 577.5,
+      potentialProfit: 157.5,
+    });
+    expect(fmtCount(12698)).toBe('12,698');
   });
 });

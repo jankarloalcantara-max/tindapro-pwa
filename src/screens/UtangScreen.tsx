@@ -111,7 +111,7 @@ export function UtangScreen({
         </div>
       </header>
 
-      <main className="page-body" style={{ paddingBottom: 88 }}>
+      <main className="page-body has-fab">
         <div className="card row-between" style={{ background: 'var(--warn-soft)' }}>
           <span style={{ fontWeight: 600 }}>Total Outstanding Utang</span>
           <span style={{ fontSize: 21, fontWeight: 800, color: '#d84315' }} className="tabular">
