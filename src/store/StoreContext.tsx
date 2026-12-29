@@ -130,6 +130,7 @@ interface StoreContextValue {
     cashReceived: number;
     customerId?: number | null;
     dueDate?: string | null;
+    note?: string;
   }) => Sale;
   voidSale: (saleId: number) => void;
   deleteProduct: (productId: number) => void;

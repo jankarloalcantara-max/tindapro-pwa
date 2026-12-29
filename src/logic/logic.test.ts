@@ -742,4 +742,45 @@ describe('qol helpers', () => {
     // GCash POS purchase of 110 must NOT be added to physical cash drawer.
     expect(computeDrawerSummary(s10, s10.settings.activeBranchId).expected).toBe(678);
   });
+
+  it('records custom note on product-based utang checkout and reverses stock on delete', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Noodles',
+      cost: 10,
+      price: 15,
+      stock: 10,
+    });
+    const { state: s3, id: cid } = opSaveCustomer(s2, { name: 'Ate Rose' });
+    const { state: s4, sale } = opCheckout(s3, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Noodles',
+          qty: 2,
+          unitPrice: 15,
+          unitCost: 10,
+          retailPrice: 15,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'utang',
+      discount: 0,
+      cashReceived: 0,
+      customerId: cid,
+      note: 'Bukas bayad',
+    });
+    expect(s4.products[0].stock).toBe(8);
+    expect(s4.utangEntries[0].note).toBe(`Sale #${sale.id} · Bukas bayad`);
+    expect(s4.utangEntries[0].saleId).toBe(sale.id);
+
+    const s5 = opDeleteSale(s4, owner, sale.id);
+    expect(s5.products[0].stock).toBe(10);
+    expect(s5.utangEntries).toHaveLength(0);
+  });
 });

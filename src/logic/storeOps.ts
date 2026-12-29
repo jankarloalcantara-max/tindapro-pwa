@@ -238,6 +238,7 @@ export function opCheckout(
     cashReceived: number;
     customerId?: number | null;
     dueDate?: string | null;
+    note?: string;
   },
 ): { state: StoreState; sale: Sale } {
   if (params.cart.length === 0) throw new Error('Cart is empty');
@@ -316,7 +317,7 @@ export function opCheckout(
       amount: totals.total,
       saleId,
       dueDate: params.dueDate?.trim() ? params.dueDate.trim() : null,
-      note: `Sale #${saleId}`,
+      note: params.note?.trim() ? `Sale #${saleId} · ${params.note.trim()}` : `Sale #${saleId}`,
     });
   }
 
