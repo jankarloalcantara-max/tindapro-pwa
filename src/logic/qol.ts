@@ -247,6 +247,11 @@ export function computeGCashSummary(
   };
 }
 
+export function calcGCashFee(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  return Math.ceil(amount / 250) * 5;
+}
+
 export function addCashBill(currentStr: string, billAmount: number): string {
   if (!Number.isFinite(billAmount) || billAmount <= 0) return currentStr;
   const parsed = Number.parseFloat(currentStr);

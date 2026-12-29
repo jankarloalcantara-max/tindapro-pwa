@@ -5,6 +5,7 @@ import { buildMarketList } from './marketList';
 import { calcChange, cartTotals, unitPrice } from './pricing';
 import {
   addCashBill,
+  calcGCashFee,
   categoryColor,
   computeGCashSummary,
   computeStockSummary,
@@ -782,5 +783,25 @@ describe('qol helpers', () => {
     const s5 = opDeleteSale(s4, owner, sale.id);
     expect(s5.products[0].stock).toBe(10);
     expect(s5.utangEntries).toHaveLength(0);
+  });
+
+  it('calculates automatic GCash fee per PHP 250 bracket', () => {
+    expect(calcGCashFee(0)).toBe(0);
+    expect(calcGCashFee(-10)).toBe(0);
+    expect(calcGCashFee(1)).toBe(5);
+    expect(calcGCashFee(250)).toBe(5);
+    expect(calcGCashFee(250.5)).toBe(10);
+    expect(calcGCashFee(251)).toBe(10);
+    expect(calcGCashFee(500)).toBe(10);
+    expect(calcGCashFee(501)).toBe(15);
+    expect(calcGCashFee(750)).toBe(15);
+    expect(calcGCashFee(751)).toBe(20);
+    expect(calcGCashFee(1000)).toBe(20);
+    expect(calcGCashFee(2500)).toBe(50);
+    expect(calcGCashFee(5000)).toBe(100);
+    expect(calcGCashFee(5001)).toBe(105);
+    expect(calcGCashFee(9751)).toBe(200);
+    expect(calcGCashFee(10000)).toBe(200);
+    expect(calcGCashFee(10250)).toBe(205);
   });
 });

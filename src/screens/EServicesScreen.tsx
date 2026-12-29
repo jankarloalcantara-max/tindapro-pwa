@@ -1,9 +1,12 @@
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { calcChange } from '../logic/pricing';
+import { calcGCashFee } from '../logic/qol';
 import { useStore } from '../store/StoreContext';
 import { EService, EServiceKind, Sale } from '../types';
 import { eserviceKindLabel, fmtDateTime, peso } from '../utils/format';
+
+const isGCashKind = (k: EServiceKind) => k === 'gcash_in' || k === 'gcash_out';
 
 type ActivityItem =
   | { kind: 'eservice'; key: string; createdAt: string; data: EService }
@@ -22,6 +25,7 @@ export function EServicesScreen({
   const [kind, setKind] = useState<EServiceKind>('gcash_in');
   const [amt, setAmt] = useState('');
   const [fee, setFee] = useState('');
+  const [feeManual, setFeeManual] = useState(false);
   const [cash, setCash] = useState('');
   const [ref, setRef] = useState('');
   const [note, setNote] = useState('');
@@ -70,6 +74,7 @@ export function EServicesScreen({
     addEService({ kind, amount: amtNum, fee: feeNum, cashReceived: cashNum, reference: ref, note });
     setAmt('');
     setFee('');
+    setFeeManual(false);
     setCash('');
     setRef('');
     setNote('');
@@ -224,7 +229,17 @@ export function EServicesScreen({
         )}
       </main>
 
-      <button className="fab" onClick={() => setShowAdd(true)}>
+      <button
+        className="fab"
+        onClick={() => {
+          setFeeManual(false);
+          if (isGCashKind(kind)) {
+            const auto = calcGCashFee(Number.parseFloat(amt) || 0);
+            setFee(auto > 0 ? String(auto) : '');
+          }
+          setShowAdd(true);
+        }}
+      >
         <Plus size={20} /> Log Transaction
       </button>
 
@@ -243,7 +258,21 @@ export function EServicesScreen({
             </div>
             <div className="field">
               <label>Service</label>
-              <select value={kind} onChange={(e) => setKind(e.target.value as EServiceKind)}>
+              <select
+                value={kind}
+                onChange={(e) => {
+                  const nextKind = e.target.value as EServiceKind;
+                  setKind(nextKind);
+                  if (!feeManual) {
+                    if (isGCashKind(nextKind)) {
+                      const auto = calcGCashFee(Number.parseFloat(amt) || 0);
+                      setFee(auto > 0 ? String(auto) : '');
+                    } else {
+                      setFee('');
+                    }
+                  }
+                }}
+              >
                 <option value="gcash_in">GCash Cash-In</option>
                 <option value="gcash_out">GCash Cash-Out</option>
                 <option value="eload">E-Load</option>
@@ -258,21 +287,62 @@ export function EServicesScreen({
                   step="0.01"
                   inputMode="decimal"
                   value={amt}
-                  onChange={(e) => setAmt(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setAmt(nextVal);
+                    if (!feeManual && isGCashKind(kind)) {
+                      const auto = calcGCashFee(Number.parseFloat(nextVal) || 0);
+                      setFee(auto > 0 ? String(auto) : '');
+                    }
+                  }}
                   required
                 />
               </div>
               <div className="field">
-                <label>Fee (₱)</label>
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Fee (₱)</span>
+                  {isGCashKind(kind) &&
+                    (feeManual ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeeManual(false);
+                          const auto = calcGCashFee(amtNum);
+                          setFee(auto > 0 ? String(auto) : '');
+                        }}
+                        style={{
+                          minHeight: 0,
+                          padding: 0,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: 'var(--primary)',
+                        }}
+                      >
+                        Auto
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 10.5, color: 'var(--primary)', fontWeight: 700 }}>
+                        Auto · ₱5/₱250
+                      </span>
+                    ))}
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   inputMode="decimal"
                   value={fee}
-                  onChange={(e) => setFee(e.target.value)}
+                  onChange={(e) => {
+                    setFee(e.target.value);
+                    setFeeManual(true);
+                  }}
                 />
               </div>
             </div>
+            {kind === 'gcash_out' && amtNum > 0 && (
+              <div style={{ fontWeight: 700, marginBottom: 12 }} className="tabular">
+                Net Cash to Release: {peso(Math.max(0, amtNum - feeNum))}
+              </div>
+            )}
             {kind !== 'gcash_out' && (
               <>
                 <div className="field">
