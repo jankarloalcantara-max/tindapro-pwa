@@ -6,6 +6,7 @@ import { calcChange, cartTotals, unitPrice } from './pricing';
 import {
   addCashBill,
   categoryColor,
+  computeGCashSummary,
   computeStockSummary,
   formatUtangReminder,
   getTopSellerIds,
@@ -625,5 +626,120 @@ describe('qol helpers', () => {
     expect(opDeleteEService(s20, owner, s20.eservices[0].id).eservices).toHaveLength(0);
     expect(opDeleteCashMovement(s20, owner, s20.cashMovements[0].id).cashMovements).toHaveLength(0);
     expect(opDeleteCashSession(s20, owner, s20.cashSessions[0].id).cashSessions).toHaveLength(0);
+  });
+
+  it('includes GCash POS purchases in E-Services and separate GCash summary without affecting cash drawer', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Rice',
+      cost: 40,
+      price: 55,
+      stock: 20,
+    });
+    const s3 = opOpenCashSession(s2, owner, 500);
+    const { state: s4 } = opCheckout(s3, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Rice',
+          qty: 2,
+          unitPrice: 55,
+          unitCost: 40,
+          retailPrice: 55,
+          tiers: [],
+          availableStock: 20,
+        },
+      ],
+      paymentMethod: 'gcash',
+      discount: 0,
+      cashReceived: 110,
+    });
+    const { state: s5, sale: voidedGcash } = opCheckout(s4, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Rice',
+          qty: 1,
+          unitPrice: 55,
+          unitCost: 40,
+          retailPrice: 55,
+          tiers: [],
+          availableStock: 18,
+        },
+      ],
+      paymentMethod: 'gcash',
+      discount: 0,
+      cashReceived: 55,
+    });
+    const s6 = opVoidSale(s5, owner, voidedGcash.id);
+    const { state: s7 } = opCheckout(s6, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Rice',
+          qty: 1,
+          unitPrice: 55,
+          unitCost: 40,
+          retailPrice: 55,
+          tiers: [],
+          availableStock: 18,
+        },
+      ],
+      paymentMethod: 'cash',
+      discount: 0,
+      cashReceived: 100,
+    });
+    const s8 = opAddEService(s7, owner, {
+      kind: 'gcash_in',
+      amount: 200,
+      fee: 10,
+      cashReceived: 210,
+    });
+    const s9 = opAddEService(s8, owner, {
+      kind: 'gcash_out',
+      amount: 150,
+      fee: 10,
+      cashReceived: 0,
+    });
+    const s10 = opAddEService(s9, owner, {
+      kind: 'eload',
+      amount: 50,
+      fee: 3,
+      cashReceived: 53,
+    });
+
+    const g = computeGCashSummary(
+      s10,
+      s10.settings.activeBranchId,
+      '2020-01-01T00:00:00.000Z',
+      '2099-01-01T00:00:00.000Z',
+    );
+    expect(g).toEqual({
+      posSalesTotal: 110,
+      posSalesCount: 1,
+      cashOutTotal: 150,
+      cashOutFees: 10,
+      cashOutCount: 1,
+      cashInTotal: 200,
+      cashInFees: 10,
+      cashInCount: 1,
+      otherVolume: 50,
+      otherFees: 3,
+      otherCount: 1,
+      gcashReceived: 260,
+      gcashSent: 200,
+      gcashNet: 60,
+      gcashFees: 20,
+      totalEServiceVolume: 510,
+      totalEServiceFees: 23,
+    });
+
+    // Cash drawer: 500 open + 55 cash sale + (210 gcash_in - 140 gcash_out + 53 eload) = 678
+    // GCash POS purchase of 110 must NOT be added to physical cash drawer.
+    expect(computeDrawerSummary(s10, s10.settings.activeBranchId).expected).toBe(678);
   });
 });

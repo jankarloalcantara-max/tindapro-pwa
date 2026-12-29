@@ -3,7 +3,14 @@ import { loadStoreState, requestPersistentStorage, saveStoreState } from '../db/
 import { computeAlerts, customerBalance, isCustomerOverdue, StoreAlerts } from '../logic/alerts';
 import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
 import { buildMarketList, MarketListItem } from '../logic/marketList';
-import { computeStockSummary, getTopSellerIds, needsBackupReminder, StockSummary } from '../logic/qol';
+import {
+  computeGCashSummary,
+  computeStockSummary,
+  GCashSummary,
+  getTopSellerIds,
+  needsBackupReminder,
+  StockSummary,
+} from '../logic/qol';
 import { computeReport, ReportData } from '../logic/reports';
 import {
   createEmptyState,
@@ -77,6 +84,7 @@ interface StoreContextValue {
   marketList: MarketListItem[];
   drawerSummary: DrawerSummary;
   todayStats: { revenue: number; profit: number; count: number };
+  todayGCash: GCashSummary;
   topSellerIds: number[];
   backupReminder: { show: boolean; daysAgo: number | null };
 
@@ -163,6 +171,7 @@ interface StoreContextValue {
   addCashMovement: (p: { type: CashMovementType; amount: number; note?: string }) => void;
 
   getReport: (fromIso: string, toIso: string) => ReportData;
+  getGCashSummary: (fromIso: string, toIso: string) => GCashSummary;
 
   addBranch: (name: string, address?: string) => void;
   renameBranch: (id: number, name: string, address?: string) => void;
@@ -303,6 +312,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return { revenue, profit, count: todaySales.length };
   }, [state.sales, branchId]);
 
+  const todayGCash = useMemo(() => {
+    const now = new Date();
+    const startIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    const endIso = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+    return computeGCashSummary(state, branchId, startIso, endIso);
+  }, [state, branchId]);
+
   const value: StoreContextValue = {
     ready,
     state,
@@ -320,6 +336,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     marketList,
     drawerSummary,
     todayStats,
+    todayGCash,
     topSellerIds,
     backupReminder,
 
@@ -403,6 +420,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addCashMovement: (p) => commit(opAddCashMovement(state, p)),
 
     getReport: (fromIso, toIso) => computeReport(state, branchId, fromIso, toIso),
+    getGCashSummary: (fromIso, toIso) => computeGCashSummary(state, branchId, fromIso, toIso),
 
     addBranch: (name, address) => commit(opAddBranch(state, currentUser, name, address)),
     renameBranch: (id, name, address) =>

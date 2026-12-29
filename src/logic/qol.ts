@@ -1,4 +1,4 @@
-import { Product, Sale } from '../types';
+import { Product, Sale, StoreState } from '../types';
 import { fmtQty, peso, round2 } from '../utils/format';
 
 export interface CategoryAccent {
@@ -143,6 +143,107 @@ export function computeStockSummary(products: Product[]): StockSummary {
     costValue: roundedCost,
     retailValue: roundedRetail,
     potentialProfit: round2(roundedRetail - roundedCost),
+  };
+}
+
+export interface GCashSummary {
+  posSalesTotal: number;
+  posSalesCount: number;
+  cashOutTotal: number;
+  cashOutFees: number;
+  cashOutCount: number;
+  cashInTotal: number;
+  cashInFees: number;
+  cashInCount: number;
+  otherVolume: number;
+  otherFees: number;
+  otherCount: number;
+  gcashReceived: number;
+  gcashSent: number;
+  gcashNet: number;
+  gcashFees: number;
+  totalEServiceVolume: number;
+  totalEServiceFees: number;
+}
+
+export function computeGCashSummary(
+  state: StoreState,
+  branchId: number,
+  fromIso: string,
+  toIso: string,
+): GCashSummary {
+  let posSalesTotal = 0;
+  let posSalesCount = 0;
+  for (const s of state.sales) {
+    if (
+      s.branchId !== branchId ||
+      s.voided ||
+      s.paymentMethod !== 'gcash' ||
+      s.createdAt < fromIso ||
+      s.createdAt >= toIso
+    ) {
+      continue;
+    }
+    posSalesTotal += s.total;
+    posSalesCount += 1;
+  }
+
+  let cashOutTotal = 0;
+  let cashOutFees = 0;
+  let cashOutCount = 0;
+  let cashInTotal = 0;
+  let cashInFees = 0;
+  let cashInCount = 0;
+  let otherVolume = 0;
+  let otherFees = 0;
+  let otherCount = 0;
+
+  for (const e of state.eservices) {
+    if (e.branchId !== branchId || e.createdAt < fromIso || e.createdAt >= toIso) continue;
+    if (e.kind === 'gcash_out') {
+      cashOutTotal += e.amount;
+      cashOutFees += e.fee;
+      cashOutCount += 1;
+    } else if (e.kind === 'gcash_in') {
+      cashInTotal += e.amount;
+      cashInFees += e.fee;
+      cashInCount += 1;
+    } else {
+      otherVolume += e.amount;
+      otherFees += e.fee;
+      otherCount += 1;
+    }
+  }
+
+  const rPos = round2(posSalesTotal);
+  const rOut = round2(cashOutTotal);
+  const rIn = round2(cashInTotal);
+  const rOther = round2(otherVolume);
+  const rOutFees = round2(cashOutFees);
+  const rInFees = round2(cashInFees);
+  const rOtherFees = round2(otherFees);
+  const gcashReceived = round2(rPos + rOut);
+  const gcashSent = rIn;
+  const gcashFees = round2(rInFees + rOutFees);
+
+  return {
+    posSalesTotal: rPos,
+    posSalesCount,
+    cashOutTotal: rOut,
+    cashOutFees: rOutFees,
+    cashOutCount,
+    cashInTotal: rIn,
+    cashInFees: rInFees,
+    cashInCount,
+    otherVolume: rOther,
+    otherFees: rOtherFees,
+    otherCount,
+    gcashReceived,
+    gcashSent,
+    gcashNet: round2(gcashReceived - gcashSent),
+    gcashFees,
+    totalEServiceVolume: round2(rPos + rIn + rOut + rOther),
+    totalEServiceFees: round2(gcashFees + rOtherFees),
   };
 }
 

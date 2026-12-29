@@ -38,6 +38,7 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
     currentUser,
     isOwner,
     todayStats,
+    todayGCash,
     totalUtangOutstanding,
     stockSummary,
     drawerSummary,
@@ -255,6 +256,34 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
             </div>
           </button>
         )}
+
+        <button
+          type="button"
+          className="stock-card"
+          onClick={() => onNavigate('eservices')}
+        >
+          <div className="stock-card-head">
+            <span>GCash Summary (Today)</span>
+            <span className="stock-card-link">
+              E-Services <ChevronRight size={15} />
+            </span>
+          </div>
+          <div className="stock-card-grid">
+            <div>
+              <div className="stock-card-label">POS + Cash-Out</div>
+              <div className="stock-card-val tabular">{peso(todayGCash.gcashReceived)}</div>
+            </div>
+            <div>
+              <div className="stock-card-label">Net Wallet</div>
+              <div
+                className={`stock-card-val tabular ${todayGCash.gcashNet >= 0 ? 'text-primary' : 'text-danger'}`}
+              >
+                {todayGCash.gcashNet >= 0 ? '+' : ''}
+                {peso(todayGCash.gcashNet)}
+              </div>
+            </div>
+          </div>
+        </button>
 
         <button className="btn btn-primary btn-sell" onClick={() => onNavigate('pos')}>
           <ShoppingCart size={22} />

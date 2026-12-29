@@ -1,9 +1,13 @@
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { calcChange } from '../logic/pricing';
 import { useStore } from '../store/StoreContext';
-import { EServiceKind } from '../types';
-import { eserviceKindLabel, fmtDateTime, peso, round2 } from '../utils/format';
+import { EService, EServiceKind, Sale } from '../types';
+import { eserviceKindLabel, fmtDateTime, peso } from '../utils/format';
+
+type ActivityItem =
+  | { kind: 'eservice'; key: string; createdAt: string; data: EService }
+  | { kind: 'pos_gcash'; key: string; createdAt: string; data: Sale };
 
 export function EServicesScreen({
   onBack,
@@ -12,7 +16,8 @@ export function EServicesScreen({
   onBack: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { state, branchId, isOwner, addEService, deleteEService } = useStore();
+  const { state, branchId, isOwner, todayGCash, addEService, deleteEService } = useStore();
+  const [filter, setFilter] = useState<'all' | 'gcash' | 'other'>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [kind, setKind] = useState<EServiceKind>('gcash_in');
   const [amt, setAmt] = useState('');
@@ -23,16 +28,39 @@ export function EServicesScreen({
 
   const now = new Date();
   const startIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-  const items = state.eservices
-    .filter((e) => e.branchId === branchId && e.createdAt >= startIso)
-    .sort((a, b) => b.id - a.id);
 
-  const totalAmt = round2(items.reduce((s, e) => s + e.amount, 0));
-  const totalFees = round2(items.reduce((s, e) => s + e.fee, 0));
+  const activity = useMemo<ActivityItem[]>(() => {
+    const manual: ActivityItem[] = state.eservices
+      .filter((e) => e.branchId === branchId && e.createdAt >= startIso)
+      .map((e) => ({ kind: 'eservice', key: `es-${e.id}`, createdAt: e.createdAt, data: e }));
+    const posGcash: ActivityItem[] = state.sales
+      .filter(
+        (s) =>
+          s.branchId === branchId &&
+          !s.voided &&
+          s.paymentMethod === 'gcash' &&
+          s.createdAt >= startIso,
+      )
+      .map((s) => ({ kind: 'pos_gcash', key: `sale-${s.id}`, createdAt: s.createdAt, data: s }));
+    return [...manual, ...posGcash].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [state.eservices, state.sales, branchId, startIso]);
+
+  const visibleItems = useMemo(
+    () =>
+      activity.filter((item) => {
+        if (filter === 'all') return true;
+        const isGCash =
+          item.kind === 'pos_gcash' ||
+          item.data.kind === 'gcash_in' ||
+          item.data.kind === 'gcash_out';
+        return filter === 'gcash' ? isGCash : !isGCash;
+      }),
+    [activity, filter],
+  );
 
   const amtNum = Number.parseFloat(amt) || 0;
   const feeNum = Number.parseFloat(fee) || 0;
-  const due = round2(amtNum + feeNum);
+  const due = Math.round((amtNum + feeNum + Number.EPSILON) * 100) / 100;
   const cashNum = cash.trim() ? Number.parseFloat(cash) || 0 : due;
   const change = calcChange(due, cashNum);
 
@@ -63,62 +91,135 @@ export function EServicesScreen({
       <main className="page-body has-fab">
         <div className="card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', textAlign: 'center' }}>
           <div>
-            <div className="list-sub">Today&apos;s Volume</div>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>{peso(totalAmt)}</div>
+            <div className="list-sub">Today&apos;s Total Volume</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }} className="tabular">
+              {peso(todayGCash.totalEServiceVolume)}
+            </div>
           </div>
           <div>
             <div className="list-sub">Fees Earned</div>
-            <div style={{ fontSize: 18, fontWeight: 800 }} className="text-primary">
-              {peso(totalFees)}
+            <div style={{ fontSize: 18, fontWeight: 800 }} className="text-primary tabular">
+              {peso(todayGCash.totalEServiceFees)}
             </div>
           </div>
         </div>
 
-        {items.length === 0 ? (
+        <div className="card">
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>GCash Summary (Today)</div>
+          <div className="kv-row">
+            <span>GCash Purchases (POS · {todayGCash.posSalesCount})</span>
+            <span className="text-primary">+{peso(todayGCash.posSalesTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>Cash-Out · Wallet In ({todayGCash.cashOutCount})</span>
+            <span className="text-primary">+{peso(todayGCash.cashOutTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>Cash-In · Wallet Out ({todayGCash.cashInCount})</span>
+            <span className="text-danger">-{peso(todayGCash.cashInTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>GCash Fees Earned</span>
+            <span>{peso(todayGCash.gcashFees)}</span>
+          </div>
+          <div style={{ borderTop: '1px solid var(--border)', margin: '6px 0' }} />
+          <div className="kv-row" style={{ fontWeight: 800 }}>
+            <span>Net GCash Wallet</span>
+            <span className={todayGCash.gcashNet >= 0 ? 'text-primary' : 'text-danger'}>
+              {todayGCash.gcashNet >= 0 ? '+' : ''}
+              {peso(todayGCash.gcashNet)}
+            </span>
+          </div>
+        </div>
+
+        <div className="chip-row" style={{ paddingTop: 0 }}>
+          {(
+            [
+              ['all', 'All'],
+              ['gcash', 'GCash'],
+              ['other', 'E-Load & Bills'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={`chip${filter === k ? ' active' : ''}`}
+              onClick={() => setFilter(k)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {visibleItems.length === 0 ? (
           <div className="empty-state">No e-service logs today.</div>
         ) : (
           <div>
-            {items.map((e) => (
-              <div className="list-item" key={e.id}>
-                <div className="list-main">
-                  <div className="list-title">{eserviceKindLabel(e.kind)}</div>
-                  <div className="list-sub">
-                    {[
-                      fmtDateTime(e.createdAt),
-                      e.reference ? `Ref: ${e.reference}` : '',
-                      e.note,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+            {visibleItems.map((item) => {
+              if (item.kind === 'pos_gcash') {
+                const s = item.data;
+                return (
+                  <div className="list-item" key={item.key}>
+                    <div className="list-main">
+                      <div className="list-title">GCash Purchase · Sale #{s.id}</div>
+                      <div className="list-sub">
+                        {fmtDateTime(s.createdAt)} · {s.items.length} item(s) · POS Sale
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }} className="text-primary tabular">
+                        +{peso(s.total)}
+                      </div>
+                      <div className="list-sub">Wallet In</div>
+                    </div>
                   </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: 700 }}>{peso(e.amount)}</div>
-                  <div className="text-primary" style={{ fontSize: 11, fontWeight: 700 }}>
-                    Fee: {peso(e.fee)}
+                );
+              }
+              const e = item.data;
+              return (
+                <div className="list-item" key={item.key}>
+                  <div className="list-main">
+                    <div className="list-title">{eserviceKindLabel(e.kind)}</div>
+                    <div className="list-sub">
+                      {[
+                        fmtDateTime(e.createdAt),
+                        e.reference ? `Ref: ${e.reference}` : '',
+                        e.note,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700 }} className="tabular">
+                      {peso(e.amount)}
+                    </div>
+                    <div className="text-primary" style={{ fontSize: 11, fontWeight: 700 }}>
+                      Fee: {peso(e.fee)}
+                    </div>
+                  </div>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-dark"
+                      aria-label="Delete e-service log"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete this e-service log (${eserviceKindLabel(e.kind)} · ${peso(e.amount)})?`,
+                          )
+                        ) {
+                          deleteEService(e.id);
+                          onToast('Transaction deleted');
+                        }
+                      }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
                 </div>
-                {isOwner && (
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn-dark"
-                    aria-label="Delete e-service log"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Delete this e-service log (${eserviceKindLabel(e.kind)} · ${peso(e.amount)})?`,
-                        )
-                      ) {
-                        deleteEService(e.id);
-                        onToast('Transaction deleted');
-                      }
-                    }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>

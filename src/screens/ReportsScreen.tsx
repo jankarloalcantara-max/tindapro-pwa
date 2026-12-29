@@ -7,7 +7,7 @@ import { dayKey, fmtCount, fmtQty, peso } from '../utils/format';
 type RangeKey = 'today' | 'week' | 'month' | 'custom';
 
 export function ReportsScreen({ onBack }: { onBack: () => void }) {
-  const { isOwner, getReport, stockSummary } = useStore();
+  const { isOwner, getReport, getGCashSummary, stockSummary } = useStore();
   const today = useMemo(() => {
     const n = new Date();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
@@ -63,6 +63,7 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
   }
 
   const d = getReport(fromIso, toIso);
+  const g = getGCashSummary(fromIso, toIso);
 
   return (
     <div className="app-shell">
@@ -139,6 +140,38 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
           <div className="kv-row"><span>Cash Sales</span><span>{peso(d.byPayment.cash ?? 0)}</span></div>
           <div className="kv-row"><span>GCash Sales</span><span>{peso(d.byPayment.gcash ?? 0)}</span></div>
           <div className="kv-row"><span>Utang Sales</span><span>{peso(d.byPayment.utang ?? 0)}</span></div>
+        </div>
+
+        <div className="card">
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>GCash Summary</div>
+          <div className="kv-row">
+            <span>GCash Purchases (POS · {g.posSalesCount})</span>
+            <span className="text-primary">+{peso(g.posSalesTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>GCash Cash-Out · Wallet In ({g.cashOutCount})</span>
+            <span className="text-primary">+{peso(g.cashOutTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>GCash Cash-In · Wallet Out ({g.cashInCount})</span>
+            <span className="text-danger">-{peso(g.cashInTotal)}</span>
+          </div>
+          <div className="kv-row">
+            <span>GCash Fees Earned</span>
+            <span>{peso(g.gcashFees)}</span>
+          </div>
+          <div style={{ borderTop: '1px solid var(--border)', margin: '6px 0' }} />
+          <div className="kv-row">
+            <span>Total Received in GCash</span>
+            <span>{peso(g.gcashReceived)}</span>
+          </div>
+          <div className="kv-row" style={{ fontWeight: 800 }}>
+            <span>Net GCash Wallet</span>
+            <span className={g.gcashNet >= 0 ? 'text-primary' : 'text-danger'}>
+              {g.gcashNet >= 0 ? '+' : ''}
+              {peso(g.gcashNet)}
+            </span>
+          </div>
         </div>
 
         <div className="card">
