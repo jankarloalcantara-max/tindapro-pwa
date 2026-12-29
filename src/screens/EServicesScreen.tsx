@@ -1,12 +1,12 @@
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { calcChange } from '../logic/pricing';
-import { calcGCashFee } from '../logic/qol';
+import { calcEServiceFee } from '../logic/qol';
 import { useStore } from '../store/StoreContext';
 import { EService, EServiceKind, Sale } from '../types';
 import { eserviceKindLabel, fmtDateTime, peso } from '../utils/format';
 
-const isGCashKind = (k: EServiceKind) => k === 'gcash_in' || k === 'gcash_out';
+const hasAutoFee = (k: EServiceKind) => k === 'gcash_in' || k === 'gcash_out' || k === 'eload';
 
 type ActivityItem =
   | { kind: 'eservice'; key: string; createdAt: string; data: EService }
@@ -233,8 +233,8 @@ export function EServicesScreen({
         className="fab"
         onClick={() => {
           setFeeManual(false);
-          if (isGCashKind(kind)) {
-            const auto = calcGCashFee(Number.parseFloat(amt) || 0);
+          if (hasAutoFee(kind)) {
+            const auto = calcEServiceFee(kind, Number.parseFloat(amt) || 0);
             setFee(auto > 0 ? String(auto) : '');
           }
           setShowAdd(true);
@@ -264,8 +264,8 @@ export function EServicesScreen({
                   const nextKind = e.target.value as EServiceKind;
                   setKind(nextKind);
                   if (!feeManual) {
-                    if (isGCashKind(nextKind)) {
-                      const auto = calcGCashFee(Number.parseFloat(amt) || 0);
+                    if (hasAutoFee(nextKind)) {
+                      const auto = calcEServiceFee(nextKind, Number.parseFloat(amt) || 0);
                       setFee(auto > 0 ? String(auto) : '');
                     } else {
                       setFee('');
@@ -290,8 +290,8 @@ export function EServicesScreen({
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setAmt(nextVal);
-                    if (!feeManual && isGCashKind(kind)) {
-                      const auto = calcGCashFee(Number.parseFloat(nextVal) || 0);
+                    if (!feeManual && hasAutoFee(kind)) {
+                      const auto = calcEServiceFee(kind, Number.parseFloat(nextVal) || 0);
                       setFee(auto > 0 ? String(auto) : '');
                     }
                   }}
@@ -301,13 +301,13 @@ export function EServicesScreen({
               <div className="field">
                 <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Fee (₱)</span>
-                  {isGCashKind(kind) &&
+                  {hasAutoFee(kind) &&
                     (feeManual ? (
                       <button
                         type="button"
                         onClick={() => {
                           setFeeManual(false);
-                          const auto = calcGCashFee(amtNum);
+                          const auto = calcEServiceFee(kind, amtNum);
                           setFee(auto > 0 ? String(auto) : '');
                         }}
                         style={{
@@ -322,7 +322,7 @@ export function EServicesScreen({
                       </button>
                     ) : (
                       <span style={{ fontSize: 10.5, color: 'var(--primary)', fontWeight: 700 }}>
-                        Auto · ₱5/₱250
+                        {kind === 'eload' ? 'Auto · +₱5' : 'Auto · ₱5/₱250'}
                       </span>
                     ))}
                 </label>

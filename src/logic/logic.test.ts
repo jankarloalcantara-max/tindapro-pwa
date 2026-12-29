@@ -5,6 +5,7 @@ import { buildMarketList } from './marketList';
 import { calcChange, cartTotals, unitPrice } from './pricing';
 import {
   addCashBill,
+  calcEServiceFee,
   calcGCashFee,
   categoryColor,
   computeGCashSummary,
@@ -803,5 +804,14 @@ describe('qol helpers', () => {
     expect(calcGCashFee(9751)).toBe(200);
     expect(calcGCashFee(10000)).toBe(200);
     expect(calcGCashFee(10250)).toBe(205);
+
+    expect(calcEServiceFee('eload', 0)).toBe(0);
+    expect(calcEServiceFee('eload', -10)).toBe(0);
+    expect(calcEServiceFee('eload', 15)).toBe(5);
+    expect(calcEServiceFee('eload', 100)).toBe(5);
+    expect(calcEServiceFee('eload', 1000)).toBe(5);
+    expect(calcEServiceFee('bills', 500)).toBe(0);
+    expect(calcEServiceFee('gcash_in', 500)).toBe(10);
+    expect(calcEServiceFee('gcash_out', 501)).toBe(15);
   });
 });

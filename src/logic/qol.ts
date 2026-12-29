@@ -1,4 +1,4 @@
-import { Product, Sale, StoreState } from '../types';
+import { EServiceKind, Product, Sale, StoreState } from '../types';
 import { fmtQty, peso, round2 } from '../utils/format';
 
 export interface CategoryAccent {
@@ -250,6 +250,13 @@ export function computeGCashSummary(
 export function calcGCashFee(amount: number): number {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   return Math.ceil(amount / 250) * 5;
+}
+
+export function calcEServiceFee(kind: EServiceKind, amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (kind === 'gcash_in' || kind === 'gcash_out') return calcGCashFee(amount);
+  if (kind === 'eload') return 5;
+  return 0;
 }
 
 export function addCashBill(currentStr: string, billAmount: number): string {
