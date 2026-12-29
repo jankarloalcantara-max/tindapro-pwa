@@ -1,9 +1,10 @@
-import { ArrowLeft, Camera, Image as ImageIcon, Package, Plus, ScanLine, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Camera, Image as ImageIcon, Package, PackagePlus, Plus, ScanLine, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
+import { BulkRestockModal } from '../components/BulkRestockModal';
 import { useStore } from '../store/StoreContext';
 import { Product, StockMoveReason, WholesaleTier } from '../types';
-import { fmtDateTime, fmtQty, peso } from '../utils/format';
+import { dayKey, fmtDateTime, fmtQty, peso } from '../utils/format';
 import { compressProductImage } from '../utils/image';
 
 export function ProductsScreen({
@@ -24,6 +25,8 @@ export function ProductsScreen({
     addCategory,
   } = useStore();
   const [search, setSearch] = useState('');
+  const [filterMode, setFilterMode] = useState<'all' | 'low' | 'out' | 'expiring' | number>('all');
+  const [showBulkRestock, setShowBulkRestock] = useState(false);
   const [scannerTarget, setScannerTarget] = useState<'filter' | 'form' | null>(null);
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [stockProd, setStockProd] = useState<Product | null>(null);
@@ -59,13 +62,46 @@ export function ProductsScreen({
     [state.categories],
   );
 
+  const warnUntilKey = useMemo(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return dayKey(new Date(today.getTime() + state.settings.expiryWarnDays * 86400000));
+  }, [state.settings.expiryWarnDays]);
+
+  const counts = useMemo(() => {
+    let low = 0;
+    let out = 0;
+    let exp = 0;
+    for (const p of branchProducts) {
+      if (!p.active) continue;
+      if (p.stock <= 0) out += 1;
+      if (p.reorderLevel > 0 && p.stock <= p.reorderLevel) low += 1;
+      if (p.expiryDate && p.expiryDate <= warnUntilKey) exp += 1;
+    }
+    return { low, out, exp };
+  }, [branchProducts, warnUntilKey]);
+
+  const topLevelCategories = useMemo(
+    () => state.categories.filter((c) => c.parentId === null),
+    [state.categories],
+  );
+
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return branchProducts.filter(
-      (p) =>
-        !q || p.name.toLowerCase().includes(q) || p.barcode.toLowerCase().includes(q),
-    );
-  }, [branchProducts, search]);
+    return branchProducts.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q) && !p.barcode.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (filterMode === 'all') return true;
+      if (filterMode === 'low') return p.active && p.reorderLevel > 0 && p.stock <= p.reorderLevel;
+      if (filterMode === 'out') return p.active && p.stock <= 0;
+      if (filterMode === 'expiring') {
+        return p.active && Boolean(p.expiryDate && p.expiryDate <= warnUntilKey);
+      }
+      const cat = state.categories.find((c) => c.id === p.categoryId);
+      return p.categoryId === filterMode || cat?.parentId === filterMode;
+    });
+  }, [branchProducts, search, filterMode, warnUntilKey, state.categories]);
 
   function openForm(p: Product | 'new') {
     setEditing(p);
@@ -172,6 +208,16 @@ export function ProductsScreen({
         <div className="topbar-title">
           <h1>Products &amp; Inventory</h1>
         </div>
+        {isOwner && (
+          <button
+            className="icon-btn"
+            onClick={() => setShowBulkRestock(true)}
+            aria-label="Bulk restock"
+            title="Bulk Restock"
+          >
+            <PackagePlus size={22} />
+          </button>
+        )}
         <button
           className="icon-btn"
           onClick={() => setScannerTarget('filter')}
@@ -186,8 +232,49 @@ export function ProductsScreen({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search name or barcode..."
-          style={{ marginBottom: 10 }}
+          style={{ marginBottom: 6 }}
         />
+
+        <div className="chip-row" style={{ paddingTop: 2 }}>
+          <button
+            type="button"
+            className={`chip${filterMode === 'all' ? ' active' : ''}`}
+            onClick={() => setFilterMode('all')}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            className={`chip${filterMode === 'low' ? ' active' : ''}`}
+            onClick={() => setFilterMode('low')}
+          >
+            Low Stock ({counts.low})
+          </button>
+          <button
+            type="button"
+            className={`chip${filterMode === 'out' ? ' active' : ''}`}
+            onClick={() => setFilterMode('out')}
+          >
+            Out of Stock ({counts.out})
+          </button>
+          <button
+            type="button"
+            className={`chip${filterMode === 'expiring' ? ' active' : ''}`}
+            onClick={() => setFilterMode('expiring')}
+          >
+            Expiring ({counts.exp})
+          </button>
+          {topLevelCategories.map((c) => (
+            <button
+              type="button"
+              key={c.id}
+              className={`chip${filterMode === c.id ? ' active' : ''}`}
+              onClick={() => setFilterMode(c.id)}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
 
         {list.length === 0 ? (
           <div className="empty-state">No products yet.</div>
@@ -654,6 +741,13 @@ export function ProductsScreen({
             setScannerTarget(null);
           }}
           onClose={() => setScannerTarget(null)}
+        />
+      )}
+
+      {showBulkRestock && (
+        <BulkRestockModal
+          onClose={() => setShowBulkRestock(false)}
+          onToast={onToast}
         />
       )}
     </div>

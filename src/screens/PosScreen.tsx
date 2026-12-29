@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
-import { calcChange, cartTotals, unitPrice } from '../logic/pricing';
+import { calcChange, cartTotals, salePaymentSplit, unitPrice } from '../logic/pricing';
 import { addCashBill, categoryColor, qtyFromPesoAmount } from '../logic/qol';
 import { formatReceiptText, printReceiptWindow, shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
@@ -101,6 +101,8 @@ export function PosScreen({
   // Checkout state
   const [payment, setPayment] = useState<PaymentMethod>('cash');
   const [cashStr, setCashStr] = useState('');
+  const [splitCashStr, setSplitCashStr] = useState('');
+  const [splitGcashStr, setSplitGcashStr] = useState('');
   const [customerId, setCustomerId] = useState<number | ''>('');
   const [dueDate, setDueDate] = useState('');
   const [newCustName, setNewCustName] = useState('');
@@ -312,8 +314,20 @@ export function PosScreen({
 
   function handleCompleteSale() {
     if (cart.length === 0) return;
-    if (payment === 'utang' && !customerId) {
-      onToast('Select a customer for utang');
+    const gcashAmtSplit = round2(Math.max(0, Math.min(totals.total, Number.parseFloat(splitGcashStr) || 0)));
+    const remAfterGcash = round2(Math.max(0, totals.total - gcashAmtSplit));
+    const cashTenderedSplit = round2(Math.max(0, Number.parseFloat(splitCashStr) || 0));
+    const cashPaidSplit = round2(Math.min(remAfterGcash, cashTenderedSplit));
+    const utangAmtSplit = round2(Math.max(0, remAfterGcash - cashPaidSplit));
+    const neededUtang =
+      payment === 'utang' ? totals.total : payment === 'split' ? utangAmtSplit : 0;
+
+    if (neededUtang > 0 && !customerId) {
+      onToast(
+        payment === 'split'
+          ? 'Select a customer for remaining utang balance'
+          : 'Select a customer for utang',
+      );
       return;
     }
     const shorts = cart.filter((l) => l.availableStock !== null && l.qty > l.availableStock);
@@ -325,14 +339,14 @@ export function PosScreen({
     }
 
     let custName: string | null = null;
-    if (payment === 'utang' && customerId) {
+    if (neededUtang > 0 && customerId) {
       const c = branchCustomers.find((x) => x.id === Number(customerId));
       if (c) {
         custName = c.name;
-        if (c.creditLimit && c.balance + totals.total > c.creditLimit) {
+        if (c.creditLimit && c.balance + neededUtang > c.creditLimit) {
           if (
             !window.confirm(
-              `${c.name} will reach ${peso(c.balance + totals.total)} (limit ${peso(c.creditLimit)}). Proceed?`,
+              `${c.name} will reach ${peso(c.balance + neededUtang)} (limit ${peso(c.creditLimit)}). Proceed?`,
             )
           ) {
             return;
@@ -351,13 +365,19 @@ export function PosScreen({
       cart,
       paymentMethod: payment,
       discount,
-      cashReceived: cashVal,
-      customerId: payment === 'utang' ? Number(customerId) : null,
-      dueDate: payment === 'utang' && dueDate ? dueDate : null,
+      cashReceived: payment === 'split' ? cashTenderedSplit : cashVal,
+      customerId: neededUtang > 0 ? Number(customerId) : null,
+      dueDate: neededUtang > 0 && dueDate ? dueDate : null,
+      split:
+        payment === 'split'
+          ? { cashTendered: cashTenderedSplit, gcashPaid: gcashAmtSplit }
+          : undefined,
     });
     setCart([]);
     setDiscountStr('');
     setCashStr('');
+    setSplitCashStr('');
+    setSplitGcashStr('');
     setPayment('cash');
     setShowCheckout(false);
     setDoneSale({ sale, customerName: custName });
@@ -365,6 +385,12 @@ export function PosScreen({
 
   const cashVal = cashStr.trim() ? Number.parseFloat(cashStr) || 0 : totals.total;
   const change = calcChange(totals.total, cashVal);
+  const splitGcash = round2(Math.max(0, Math.min(totals.total, Number.parseFloat(splitGcashStr) || 0)));
+  const splitRem = round2(Math.max(0, totals.total - splitGcash));
+  const splitCashTendered = round2(Math.max(0, Number.parseFloat(splitCashStr) || 0));
+  const splitCashPaid = round2(Math.min(splitRem, splitCashTendered));
+  const splitUtang = round2(Math.max(0, splitRem - splitCashPaid));
+  const splitChange = splitCashTendered > splitRem ? round2(splitCashTendered - splitRem) : 0;
   const editingLine = qtyEditIdx !== null ? cart[qtyEditIdx] : null;
   const previewQty =
     editingLine && qtyMode === 'peso'
@@ -784,14 +810,21 @@ export function PosScreen({
               <span className="text-primary">{peso(totals.total)}</span>
             </div>
 
-            <div className="seg-group" style={{ marginTop: 10 }}>
-              {(['cash', 'gcash', 'utang'] as PaymentMethod[]).map((m) => (
+            <div className="seg-group" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginTop: 10 }}>
+              {(['cash', 'gcash', 'utang', 'split'] as PaymentMethod[]).map((m) => (
                 <button
                   key={m}
                   className={`seg-btn${payment === m ? ' active' : ''}`}
+                  style={{ fontSize: 13, padding: '10px 4px' }}
                   onClick={() => setPayment(m)}
                 >
-                  {m === 'gcash' ? 'GCash' : m === 'utang' ? 'Utang' : 'Cash'}
+                  {m === 'gcash'
+                    ? 'GCash'
+                    : m === 'utang'
+                      ? 'Utang'
+                      : m === 'split'
+                        ? 'Split'
+                        : 'Cash'}
                 </button>
               ))}
             </div>
@@ -845,7 +878,48 @@ export function PosScreen({
               </>
             )}
 
-            {payment === 'utang' && (
+            {payment === 'split' && (
+              <div className="card" style={{ background: 'var(--bg)', padding: 12 }}>
+                <div className="field-row">
+                  <div className="field" style={{ marginBottom: 6 }}>
+                    <label>Cash Paid (₱)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={splitCashStr}
+                      onChange={(e) => setSplitCashStr(e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 6 }}>
+                    <label>GCash Paid (₱)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={splitGcashStr}
+                      onChange={(e) => setSplitGcashStr(e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+                <div className="kv-row" style={{ fontSize: 13 }}>
+                  <span>Remaining Utang</span>
+                  <strong className={splitUtang > 0 ? 'text-danger' : 'text-primary'}>
+                    {peso(splitUtang)}
+                  </strong>
+                </div>
+                {splitChange > 0 && (
+                  <div className="kv-row" style={{ fontSize: 13 }}>
+                    <span>Cash Change</span>
+                    <strong className="text-primary">{peso(splitChange)}</strong>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(payment === 'utang' || (payment === 'split' && splitUtang > 0)) && (
               <>
                 <div className="row" style={{ marginBottom: 10 }}>
                   <select
@@ -1035,6 +1109,37 @@ export function PosScreen({
                 </div>
               </>
             )}
+            {doneSale.sale.paymentMethod === 'split' && (() => {
+              const sp = salePaymentSplit(doneSale.sale);
+              return (
+                <>
+                  {sp.cash > 0 && (
+                    <div className="kv-row">
+                      <span>Cash Paid</span>
+                      <span>{peso(sp.cash)}</span>
+                    </div>
+                  )}
+                  {sp.gcash > 0 && (
+                    <div className="kv-row">
+                      <span>GCash Paid</span>
+                      <span>{peso(sp.gcash)}</span>
+                    </div>
+                  )}
+                  {sp.utang > 0 && (
+                    <div className="kv-row">
+                      <span>Utang Balance</span>
+                      <span className="text-danger">{peso(sp.utang)}</span>
+                    </div>
+                  )}
+                  {doneSale.sale.change > 0 && (
+                    <div className="kv-row" style={{ fontWeight: 700, fontSize: 16 }}>
+                      <span>Change</span>
+                      <span>{peso(doneSale.sale.change)}</span>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             <div className="row" style={{ marginTop: 14 }}>
               <button

@@ -1,5 +1,6 @@
-import { ArrowLeft, Share2, X } from 'lucide-react';
+import { ArrowLeft, PackageCheck, Share2, X } from 'lucide-react';
 import { useState } from 'react';
+import { BulkRestockModal } from '../components/BulkRestockModal';
 import { MarketListItem } from '../logic/marketList';
 import { shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
@@ -14,6 +15,7 @@ export function MarketListScreen({
 }) {
   const { state, marketList, isOwner, adjustStock } = useStore();
   const [buying, setBuying] = useState<MarketListItem | null>(null);
+  const [showBulk, setShowBulk] = useState(false);
   const [qty, setQty] = useState('');
   const [cost, setCost] = useState('');
 
@@ -89,8 +91,18 @@ export function MarketListScreen({
           <>
             {isOwner && (
               <div className="card row-between">
-                <span>{marketList.length} item(s) to buy</span>
-                <strong>Est. {peso(estTotal)}</strong>
+                <div>
+                  <div style={{ fontWeight: 700 }}>{marketList.length} item(s) to buy</div>
+                  <div className="list-sub">Est. {peso(estTotal)}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                  onClick={() => setShowBulk(true)}
+                >
+                  <PackageCheck size={16} /> Receive All
+                </button>
               </div>
             )}
             {Array.from(grouped.entries()).map(([cat, items]) => (
@@ -167,6 +179,18 @@ export function MarketListScreen({
             </button>
           </form>
         </div>
+      )}
+
+      {showBulk && (
+        <BulkRestockModal
+          initialItems={marketList.map((it) => ({
+            product: it.product,
+            qty: it.suggestedQty,
+            unitCost: it.product.cost,
+          }))}
+          onClose={() => setShowBulk(false)}
+          onToast={onToast}
+        />
       )}
     </div>
   );

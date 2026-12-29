@@ -1,13 +1,27 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Download, Share2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DailyBarChart } from '../components/DailyBarChart';
+import { formatClosingReport } from '../logic/qol';
+import { shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
-import { dayKey, fmtCount, fmtQty, peso } from '../utils/format';
+import { dayKey, fmtCount, fmtDate, fmtQty, peso } from '../utils/format';
 
 type RangeKey = 'today' | 'week' | 'month' | 'custom';
 
 export function ReportsScreen({ onBack }: { onBack: () => void }) {
-  const { isOwner, getReport, getGCashSummary, stockSummary } = useStore();
+  const {
+    state,
+    activeBranch,
+    isOwner,
+    getReport,
+    getGCashSummary,
+    gcashWallet,
+    drawerSummary,
+    totalUtangOutstanding,
+    stockSummary,
+    exportBackupJson,
+  } = useStore();
+  const [showClosing, setShowClosing] = useState(false);
   const today = useMemo(() => {
     const n = new Date();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
@@ -64,6 +78,45 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
 
   const d = getReport(fromIso, toIso);
   const g = getGCashSummary(fromIso, toIso);
+  const todayStartIso = today.toISOString();
+  const todayEndIso = new Date(today.getTime() + 86400000).toISOString();
+  const todayReport = getReport(todayStartIso, todayEndIso);
+  const todayGCash = getGCashSummary(todayStartIso, todayEndIso);
+
+  async function handleShareClosing() {
+    const text = formatClosingReport({
+      storeName: state.settings.storeName,
+      branchName: activeBranch?.name ?? '',
+      dateLabel: fmtDate(todayStartIso),
+      report: todayReport,
+      drawer: drawerSummary,
+      gcashToday: todayGCash,
+      gcashWallet,
+      totalUtangOutstanding,
+      stockSummary,
+    });
+    await shareText(`${state.settings.storeName} Closing Report`, text);
+  }
+
+  async function handleQuickBackup() {
+    try {
+      const json = exportBackupJson();
+      const filename = `tindapro_backup_${dayKey(new Date())}.json`;
+      const file = new File([json], filename, { type: 'application/json' });
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: 'TindaPro Backup' });
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // User cancelled share sheet
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -77,6 +130,16 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
       </header>
 
       <main className="page-body">
+        <button
+          type="button"
+          className="btn btn-tonal btn-block"
+          style={{ marginBottom: 10 }}
+          onClick={() => setShowClosing(true)}
+        >
+          <ClipboardCheck size={18} />
+          End-of-Day Closing Report
+        </button>
+
         <div className="chip-row">
           {(
             [
@@ -239,6 +302,78 @@ export function ReportsScreen({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </main>
+
+      {showClosing && (
+        <div className="modal-backdrop" onClick={() => setShowClosing(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>End-of-Day Closing</h2>
+              <button
+                type="button"
+                className="icon-btn icon-btn-dark"
+                onClick={() => setShowClosing(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="list-sub" style={{ marginBottom: 10 }}>
+              {state.settings.storeName} · {fmtDate(todayStartIso)}
+            </div>
+
+            <div className="card" style={{ background: 'var(--bg)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                Sales &amp; Profit ({todayReport.saleCount} sales)
+              </div>
+              <div className="kv-row"><span>Revenue</span><strong>{peso(todayReport.revenue)}</strong></div>
+              <div className="kv-row"><span>Gross Profit</span><span>{peso(todayReport.grossProfit)}</span></div>
+              <div className="kv-row"><span>E-Service Fees</span><span>{peso(todayReport.eserviceFees)}</span></div>
+              <div className="kv-row"><span>Expenses</span><span className="text-danger">{peso(todayReport.expenses)}</span></div>
+              <div className="kv-row" style={{ fontWeight: 800 }}>
+                <span>Net Profit</span>
+                <span className={todayReport.netProfit >= 0 ? 'text-primary' : 'text-danger'}>
+                  {peso(todayReport.netProfit)}
+                </span>
+              </div>
+            </div>
+
+            <div className="card" style={{ background: 'var(--bg)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Cash &amp; GCash</div>
+              <div className="kv-row"><span>Drawer Expected</span><strong>{peso(drawerSummary.expected)}</strong></div>
+              <div className="kv-row"><span>GCash POS + Cash-Out</span><span>+{peso(todayGCash.gcashReceived)}</span></div>
+              <div className="kv-row"><span>GCash Cash-In</span><span>-{peso(todayGCash.cashInTotal)}</span></div>
+              <div className="kv-row">
+                <span>GCash Today Net</span>
+                <strong className={todayGCash.gcashNet >= 0 ? 'text-primary' : 'text-danger'}>
+                  {todayGCash.gcashNet >= 0 ? '+' : ''}{peso(todayGCash.gcashNet)}
+                </strong>
+              </div>
+              {gcashWallet.configured && (
+                <div className="kv-row">
+                  <span>Expected GCash Balance</span>
+                  <strong className="text-primary">{peso(gcashWallet.expectedBalance)}</strong>
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ background: 'var(--bg)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Utang &amp; Store Stock</div>
+              <div className="kv-row"><span>Utang Charged Today</span><span>{peso(todayReport.utangCharged)}</span></div>
+              <div className="kv-row"><span>Utang Collected Today</span><span>{peso(todayReport.utangCollected)}</span></div>
+              <div className="kv-row"><span>Total Outstanding Utang</span><strong className="text-danger">{peso(totalUtangOutstanding)}</strong></div>
+              <div className="kv-row"><span>Total Stock</span><strong>{fmtCount(stockSummary.totalUnits)} units</strong></div>
+            </div>
+
+            <div className="row" style={{ marginTop: 10 }}>
+              <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleShareClosing}>
+                <Share2 size={17} /> Share Report
+              </button>
+              <button type="button" className="btn btn-outline" style={{ flex: 1 }} onClick={handleQuickBackup}>
+                <Download size={17} /> Backup JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

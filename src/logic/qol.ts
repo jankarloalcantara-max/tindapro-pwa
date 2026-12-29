@@ -1,5 +1,8 @@
 import { EServiceKind, Product, Sale, StoreState } from '../types';
-import { fmtQty, peso, round2 } from '../utils/format';
+import { fmtCount, fmtQty, peso, round2 } from '../utils/format';
+import { DrawerSummary } from './cash';
+import { salePaymentSplit } from './pricing';
+import { ReportData } from './reports';
 
 export interface CategoryAccent {
   bg: string;
@@ -178,13 +181,14 @@ export function computeGCashSummary(
     if (
       s.branchId !== branchId ||
       s.voided ||
-      s.paymentMethod !== 'gcash' ||
       s.createdAt < fromIso ||
       s.createdAt >= toIso
     ) {
       continue;
     }
-    posSalesTotal += s.total;
+    const gcashAmt = salePaymentSplit(s).gcash;
+    if (gcashAmt <= 0) continue;
+    posSalesTotal += gcashAmt;
     posSalesCount += 1;
   }
 
@@ -245,6 +249,118 @@ export function computeGCashSummary(
     totalEServiceVolume: round2(rPos + rIn + rOut + rOther),
     totalEServiceFees: round2(gcashFees + rOtherFees),
   };
+}
+
+export interface GCashWalletSummary {
+  configured: boolean;
+  openingBalance: number;
+  openingAt: string | null;
+  posSales: number;
+  cashOut: number;
+  cashIn: number;
+  topUps: number;
+  withdrawals: number;
+  expectedBalance: number;
+}
+
+export function computeGCashWallet(state: StoreState, branchId: number): GCashWalletSummary {
+  const openingAt = state.settings.gcashOpeningAt ?? null;
+  const openingBalance = round2(state.settings.gcashOpeningBalance ?? 0);
+  const since = openingAt ?? '';
+
+  let posSales = 0;
+  for (const s of state.sales) {
+    if (s.branchId !== branchId || s.voided || s.createdAt < since) continue;
+    posSales += salePaymentSplit(s).gcash;
+  }
+
+  let cashOut = 0;
+  let cashIn = 0;
+  for (const e of state.eservices) {
+    if (e.branchId !== branchId || e.createdAt < since) continue;
+    if (e.kind === 'gcash_out') cashOut += e.amount;
+    if (e.kind === 'gcash_in') cashIn += e.amount;
+  }
+
+  let topUps = 0;
+  let withdrawals = 0;
+  for (const m of state.gcashMovements ?? []) {
+    if (m.branchId !== branchId || m.createdAt < since) continue;
+    if (m.type === 'topup') topUps += m.amount;
+    if (m.type === 'withdraw') withdrawals += m.amount;
+  }
+
+  const rPos = round2(posSales);
+  const rOut = round2(cashOut);
+  const rIn = round2(cashIn);
+  const rTop = round2(topUps);
+  const rWith = round2(withdrawals);
+
+  return {
+    configured: openingAt !== null,
+    openingBalance,
+    openingAt,
+    posSales: rPos,
+    cashOut: rOut,
+    cashIn: rIn,
+    topUps: rTop,
+    withdrawals: rWith,
+    expectedBalance: round2(openingBalance + rPos + rOut - rIn + rTop - rWith),
+  };
+}
+
+export function formatClosingReport(params: {
+  storeName: string;
+  branchName: string;
+  dateLabel: string;
+  report: ReportData;
+  drawer: DrawerSummary;
+  gcashToday: GCashSummary;
+  gcashWallet: GCashWalletSummary;
+  totalUtangOutstanding: number;
+  stockSummary: StockSummary;
+}): string {
+  const { report: r, drawer: d, gcashToday: g, gcashWallet: w, stockSummary: st } = params;
+  const lines = [
+    `${params.storeName} (${params.branchName})`,
+    `End-of-Day Closing Report — ${params.dateLabel}`,
+    `────────────────────────`,
+    `SALES & PROFIT (${r.saleCount} sales)`,
+    `Revenue: ${peso(r.revenue)}`,
+    `COGS: ${peso(r.cogs)}`,
+    `Gross Profit: ${peso(r.grossProfit)}`,
+    `E-Service Fees: ${peso(r.eserviceFees)}`,
+    `Expenses: ${peso(r.expenses)}`,
+    `Net Profit: ${peso(r.netProfit)}`,
+    ``,
+    `PAYMENTS`,
+    `Cash: ${peso(r.byPayment.cash ?? 0)}`,
+    `GCash: ${peso(r.byPayment.gcash ?? 0)}`,
+    `Utang: ${peso(r.byPayment.utang ?? 0)}`,
+    ``,
+    `CASH DRAWER`,
+    `Opening: ${peso(d.openingCash)}`,
+    `Expected: ${peso(d.expected)}`,
+    ``,
+    `GCASH SUMMARY`,
+    `POS + Cash-Out: +${peso(g.gcashReceived)}`,
+    `Cash-In: -${peso(g.cashInTotal)}`,
+    `Fees: ${peso(g.gcashFees)}`,
+    `Today Net: ${g.gcashNet >= 0 ? '+' : ''}${peso(g.gcashNet)}`,
+  ];
+  if (w.configured) {
+    lines.push(`Expected GCash Balance: ${peso(w.expectedBalance)}`);
+  }
+  lines.push(
+    ``,
+    `UTANG & STOCK`,
+    `Utang Charged Today: ${peso(r.utangCharged)}`,
+    `Utang Collected Today: ${peso(r.utangCollected)}`,
+    `Total Outstanding Utang: ${peso(params.totalUtangOutstanding)}`,
+    `Total Store Stock: ${fmtCount(st.totalUnits)} units (${fmtCount(st.productCount)} items)`,
+    `Inventory Retail Value: ${peso(st.retailValue)}`,
+  );
+  return lines.join('\n');
 }
 
 export function calcGCashFee(amount: number): number {

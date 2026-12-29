@@ -1,5 +1,6 @@
 import { Sale } from '../types';
 import { fmtDateTime, fmtQty } from '../utils/format';
+import { salePaymentSplit } from './pricing';
 
 const WIDTH = 32;
 
@@ -39,6 +40,12 @@ export function formatReceiptText(params: {
   if (sale.paymentMethod === 'cash') {
     lines.push(lr('Cash', `P${sale.cashReceived.toFixed(2)}`));
     lines.push(lr('Change', `P${sale.change.toFixed(2)}`));
+  } else if (sale.paymentMethod === 'split') {
+    const sp = salePaymentSplit(sale);
+    if (sp.cash > 0) lines.push(lr('  Cash Paid', `P${sp.cash.toFixed(2)}`));
+    if (sp.gcash > 0) lines.push(lr('  GCash Paid', `P${sp.gcash.toFixed(2)}`));
+    if (sp.utang > 0) lines.push(lr('  Utang Balance', `P${sp.utang.toFixed(2)}`));
+    if (sale.change > 0) lines.push(lr('  Change', `P${sale.change.toFixed(2)}`));
   }
   lines.push('-'.repeat(WIDTH));
   lines.push('Salamat po!');

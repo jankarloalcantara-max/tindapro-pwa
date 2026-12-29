@@ -1,5 +1,6 @@
 import { CashSession, StoreState } from '../types';
 import { round2 } from '../utils/format';
+import { salePaymentSplit } from './pricing';
 
 export function eserviceDrawerDelta(kind: string, amount: number, fee: number): number {
   const principal = kind === 'gcash_out' ? -amount : amount;
@@ -52,14 +53,8 @@ export function computeDrawerSummary(state: StoreState, branchId: number): Drawe
 
   const cashSales = round2(
     state.sales
-      .filter(
-        (s) =>
-          s.branchId === branchId &&
-          !s.voided &&
-          s.paymentMethod === 'cash' &&
-          s.createdAt >= startIso,
-      )
-      .reduce((acc, s) => acc + s.total, 0),
+      .filter((s) => s.branchId === branchId && !s.voided && s.createdAt >= startIso)
+      .reduce((acc, s) => acc + salePaymentSplit(s).cash, 0),
   );
 
   // Exclude reversing entries created when voiding an utang sale (saleId !== null).

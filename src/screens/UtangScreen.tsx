@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Edit2,
   MessageCircle,
   Minus,
   Plus,
@@ -15,7 +16,7 @@ import { cartTotals, unitPrice } from '../logic/pricing';
 import { formatUtangReminder, summarizeSaleItems } from '../logic/qol';
 import { shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
-import { CartLine, Product, UtangEntryType } from '../types';
+import { CartLine, Customer, Product, UtangEntryType } from '../types';
 import { dayKey, fmtDate, fmtDateTime, fmtQty, peso, round2 } from '../utils/format';
 
 export function UtangScreen({
@@ -41,7 +42,8 @@ export function UtangScreen({
   } = useStore();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
-  const [showAddCust, setShowAddCust] = useState(false);
+  const [custSearch, setCustSearch] = useState('');
+  const [customerModal, setCustomerModal] = useState<Customer | 'new' | null>(null);
   const [cName, setCName] = useState('');
   const [cPhone, setCPhone] = useState('');
   const [cLimit, setCLimit] = useState('');
@@ -80,7 +82,17 @@ export function UtangScreen({
 
   const chargeTotals = cartTotals(chargeCart, 0);
 
-  const sorted = [...branchCustomers].sort((a, b) => b.balance - a.balance);
+  const sorted = useMemo(() => {
+    const q = custSearch.trim().toLowerCase();
+    return [...branchCustomers]
+      .filter(
+        (c) =>
+          !q ||
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q),
+      )
+      .sort((a, b) => b.balance - a.balance);
+  }, [branchCustomers, custSearch]);
   const selected = selectedId ? branchCustomers.find((c) => c.id === selectedId) ?? null : null;
   const entries = selected
     ? state.utangEntries
@@ -88,10 +100,25 @@ export function UtangScreen({
         .sort((a, b) => b.id - a.id)
     : [];
 
+  function openCustomerModal(target: Customer | 'new') {
+    setCustomerModal(target);
+    if (target === 'new') {
+      setCName('');
+      setCPhone('');
+      setCLimit('');
+    } else {
+      setCName(target.name);
+      setCPhone(target.phone);
+      setCLimit(target.creditLimit ? String(target.creditLimit) : '');
+    }
+  }
+
   function submitCustomer(e: React.FormEvent) {
     e.preventDefault();
     if (!cName.trim()) return;
+    const isEdit = customerModal && customerModal !== 'new';
     saveCustomer({
+      id: isEdit ? customerModal.id : undefined,
       name: cName,
       phone: cPhone,
       creditLimit: cLimit.trim() ? Number.parseFloat(cLimit) || null : null,
@@ -99,8 +126,8 @@ export function UtangScreen({
     setCName('');
     setCPhone('');
     setCLimit('');
-    setShowAddCust(false);
-    onToast('Customer added');
+    setCustomerModal(null);
+    onToast(isEdit ? 'Customer updated' : 'Customer added');
   }
 
   function addChargeProduct(p: Product, delta = 1) {
@@ -245,6 +272,32 @@ export function UtangScreen({
           </span>
         </div>
 
+        <div className="row" style={{ marginBottom: 10 }}>
+          <div style={{ position: 'relative', flex: 1 }}>
+            <Search
+              size={15}
+              color="var(--muted)"
+              style={{ position: 'absolute', left: 10, top: 14 }}
+            />
+            <input
+              value={custSearch}
+              onChange={(e) => setCustSearch(e.target.value)}
+              placeholder="Search customer or phone..."
+              style={{ paddingLeft: 32 }}
+            />
+          </div>
+          {custSearch && (
+            <button
+              type="button"
+              className="icon-btn icon-btn-dark"
+              onClick={() => setCustSearch('')}
+              aria-label="Clear search"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
         {sorted.length === 0 ? (
           <div className="empty-state">No customers yet.</div>
         ) : (
@@ -293,23 +346,23 @@ export function UtangScreen({
         )}
       </main>
 
-      <button className="fab" onClick={() => setShowAddCust(true)}>
+      <button className="fab" onClick={() => openCustomerModal('new')}>
         <UserPlus size={20} /> Add Customer
       </button>
 
-      {showAddCust && (
-        <div className="modal-backdrop" onClick={() => setShowAddCust(false)}>
+      {customerModal && (
+        <div className="modal-backdrop" onClick={() => setCustomerModal(null)}>
           <form
             className="modal-sheet"
             onClick={(e) => e.stopPropagation()}
             onSubmit={submitCustomer}
           >
             <div className="modal-header">
-              <h2>Add Customer</h2>
+              <h2>{customerModal === 'new' ? 'Add Customer' : 'Edit Customer'}</h2>
               <button
                 type="button"
                 className="icon-btn icon-btn-dark"
-                onClick={() => setShowAddCust(false)}
+                onClick={() => setCustomerModal(null)}
               >
                 <X size={20} />
               </button>
@@ -345,6 +398,14 @@ export function UtangScreen({
             <div className="modal-header">
               <h2>{selected.name}</h2>
               <div className="row">
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-dark"
+                  aria-label="Edit customer"
+                  onClick={() => openCustomerModal(selected)}
+                >
+                  <Edit2 size={18} />
+                </button>
                 {isOwner && (
                   <button
                     type="button"

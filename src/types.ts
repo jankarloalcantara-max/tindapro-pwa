@@ -73,7 +73,7 @@ export interface SaleItem {
   lineTotal: number;
 }
 
-export type PaymentMethod = 'cash' | 'utang' | 'gcash';
+export type PaymentMethod = 'cash' | 'utang' | 'gcash' | 'split';
 
 export interface Sale {
   id: number;
@@ -90,6 +90,9 @@ export interface Sale {
   customerId: number | null;
   voided: boolean;
   items: SaleItem[];
+  cashPaid?: number;
+  gcashPaid?: number;
+  utangPaid?: number;
 }
 
 export type UtangEntryType = 'charge' | 'payment';
@@ -137,6 +140,17 @@ export interface CashMovement {
   note: string;
 }
 
+export type GCashMovementType = 'topup' | 'withdraw';
+
+export interface GCashMovement {
+  id: number;
+  branchId: number;
+  createdAt: string;
+  type: GCashMovementType;
+  amount: number;
+  note: string;
+}
+
 export type EServiceKind = 'gcash_in' | 'gcash_out' | 'eload' | 'bills';
 
 export interface EService {
@@ -180,6 +194,8 @@ export interface StoreSettings {
   expiryWarnDays: number;
   lastBackupAt?: string | null;
   darkMode?: boolean;
+  gcashOpeningBalance?: number;
+  gcashOpeningAt?: string | null;
 }
 
 export interface StoreState {
@@ -197,6 +213,7 @@ export interface StoreState {
   expenses: Expense[];
   cashSessions: CashSession[];
   cashMovements: CashMovement[];
+  gcashMovements?: GCashMovement[];
   eservices: EService[];
   stockMoves: StockMove[];
 }

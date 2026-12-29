@@ -39,6 +39,7 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
     isOwner,
     todayStats,
     todayGCash,
+    gcashWallet,
     totalUtangOutstanding,
     stockSummary,
     drawerSummary,
@@ -270,11 +271,15 @@ export function HomeScreen({ onNavigate }: { onNavigate: (s: ScreenName) => void
           </div>
           <div className="stock-card-grid">
             <div>
-              <div className="stock-card-label">POS + Cash-Out</div>
-              <div className="stock-card-val tabular">{peso(todayGCash.gcashReceived)}</div>
+              <div className="stock-card-label">
+                {gcashWallet.configured ? 'Expected Balance' : 'POS + Cash-Out'}
+              </div>
+              <div className="stock-card-val tabular">
+                {peso(gcashWallet.configured ? gcashWallet.expectedBalance : todayGCash.gcashReceived)}
+              </div>
             </div>
             <div>
-              <div className="stock-card-label">Net Wallet</div>
+              <div className="stock-card-label">Today Net</div>
               <div
                 className={`stock-card-val tabular ${todayGCash.gcashNet >= 0 ? 'text-primary' : 'text-danger'}`}
               >

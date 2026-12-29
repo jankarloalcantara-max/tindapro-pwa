@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { computeAlerts, customerBalance } from './alerts';
 import { computeDrawerSummary, eserviceDrawerDelta, expectedDrawerCash } from './cash';
 import { buildMarketList } from './marketList';
-import { calcChange, cartTotals, unitPrice } from './pricing';
+import { calcChange, cartTotals, salePaymentSplit, unitPrice } from './pricing';
 import {
   addCashBill,
   calcEServiceFee,
   calcGCashFee,
   categoryColor,
   computeGCashSummary,
+  computeGCashWallet,
   computeStockSummary,
+  formatClosingReport,
   formatUtangReminder,
   getTopSellerIds,
   needsBackupReminder,
@@ -22,9 +24,11 @@ import {
   opAddCashMovement,
   opAddEService,
   opAddExpense,
+  opAddGCashMovement,
   opAddUser,
   opAddUtangEntry,
   opAdjustStock,
+  opBulkRestock,
   opCheckout,
   opCompleteOnboarding,
   opDeleteCashMovement,
@@ -32,6 +36,7 @@ import {
   opDeleteCustomer,
   opDeleteEService,
   opDeleteExpense,
+  opDeleteGCashMovement,
   opDeleteProduct,
   opDeleteSale,
   opDeleteStockMove,
@@ -40,6 +45,7 @@ import {
   opParseAndValidateBackup,
   opSaveCustomer,
   opSaveProduct,
+  opSetGCashBalance,
   opVoidSale,
   UnauthorizedError,
 } from './storeOps';
@@ -813,5 +819,158 @@ describe('qol helpers', () => {
     expect(calcEServiceFee('bills', 500)).toBe(0);
     expect(calcEServiceFee('gcash_in', 500)).toBe(10);
     expect(calcEServiceFee('gcash_out', 501)).toBe(15);
+  });
+
+  it('handles split payments across drawer, GCash, utang, reports, void, and delete', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Kobins Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const { state: s2, id: pid } = opSaveProduct(s1, owner, {
+      name: 'Cooking Oil',
+      cost: 70,
+      price: 100,
+      stock: 10,
+    });
+    const { state: s3, id: cid } = opSaveCustomer(s2, { name: 'Aling Nena' });
+    const s4 = opOpenCashSession(s3, owner, 500);
+
+    // Total 200: 100 GCash + 60 Cash + 40 Utang
+    const { state: s5, sale: splitSale } = opCheckout(s4, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Cooking Oil',
+          qty: 2,
+          unitPrice: 100,
+          unitCost: 70,
+          retailPrice: 100,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'split',
+      discount: 0,
+      cashReceived: 60,
+      customerId: cid,
+      split: { cashTendered: 60, gcashPaid: 100 },
+    });
+    expect(salePaymentSplit(splitSale)).toEqual({ cash: 60, gcash: 100, utang: 40 });
+    expect(splitSale.change).toBe(0);
+    expect(computeDrawerSummary(s5, s5.settings.activeBranchId).expected).toBe(560);
+    expect(customerBalance(cid, s5.utangEntries)).toBe(40);
+
+    const g5 = computeGCashSummary(
+      s5,
+      s5.settings.activeBranchId,
+      '2020-01-01T00:00:00.000Z',
+      '2099-01-01T00:00:00.000Z',
+    );
+    expect(g5.posSalesTotal).toBe(100);
+    expect(g5.posSalesCount).toBe(1);
+
+    const rep5 = computeReport(
+      s5,
+      s5.settings.activeBranchId,
+      '2020-01-01T00:00:00.000Z',
+      '2099-01-01T00:00:00.000Z',
+    );
+    expect(rep5.byPayment).toEqual({ cash: 60, gcash: 100, utang: 40 });
+    expect(rep5.utangCharged).toBe(40);
+
+    // Void reverses only the 40 utang portion
+    const s6 = opVoidSale(s5, owner, splitSale.id);
+    expect(customerBalance(cid, s6.utangEntries)).toBe(0);
+    expect(s6.products[0].stock).toBe(10);
+
+    // Cash + GCash split with change
+    const { state: s7, sale: splitChange } = opCheckout(s6, owner, {
+      cart: [
+        {
+          productId: pid,
+          name: 'Cooking Oil',
+          qty: 1,
+          unitPrice: 100,
+          unitCost: 70,
+          retailPrice: 100,
+          tiers: [],
+          availableStock: 10,
+        },
+      ],
+      paymentMethod: 'split',
+      discount: 0,
+      cashReceived: 100,
+      split: { cashTendered: 100, gcashPaid: 40 },
+    });
+    expect(salePaymentSplit(splitChange)).toEqual({ cash: 60, gcash: 40, utang: 0 });
+    expect(splitChange.change).toBe(40);
+    const s8 = opDeleteSale(s7, owner, splitChange.id);
+    expect(s8.products[0].stock).toBe(10);
+  });
+
+  it('tracks GCash wallet balance, bulk restock, and formats closing report', () => {
+    const { state: s1, user: owner } = opCompleteOnboarding(createEmptyState(), {
+      storeName: 'Kobins Store',
+      branchName: 'Main',
+      ownerName: 'Owner',
+    });
+    const { state: s2, id: p1 } = opSaveProduct(s1, owner, {
+      name: 'Coffee',
+      cost: 10,
+      price: 15,
+      stock: 5,
+    });
+    const { state: s3, id: p2 } = opSaveProduct(s2, owner, {
+      name: 'Milk',
+      cost: 20,
+      price: 25,
+      stock: 2,
+    });
+
+    const s4 = opSetGCashBalance(s3, owner, 5000);
+    const s5 = opAddGCashMovement(s4, owner, { type: 'topup', amount: 1000, note: 'BDO' });
+    const s6 = opAddGCashMovement(s5, owner, { type: 'withdraw', amount: 500, note: 'Bank' });
+    const s7 = opAddEService(s6, owner, { kind: 'gcash_out', amount: 300, fee: 10, cashReceived: 0 });
+    const s8 = opAddEService(s7, owner, { kind: 'gcash_in', amount: 200, fee: 5, cashReceived: 205 });
+
+    const w = computeGCashWallet(s8, s8.settings.activeBranchId);
+    // 5000 + 1000 - 500 + 300 - 200 = 5600
+    expect(w.configured).toBe(true);
+    expect(w.expectedBalance).toBe(5600);
+
+    const withdrawId = s8.gcashMovements!.find((m) => m.type === 'withdraw')!.id;
+    const s9 = opDeleteGCashMovement(s8, owner, withdrawId);
+    expect(computeGCashWallet(s9, s9.settings.activeBranchId).expectedBalance).toBe(6100);
+
+    // Bulk restock updates stock & cost and records one expense
+    const s10 = opBulkRestock(s9, owner, {
+      items: [
+        { productId: p1, qty: 10, unitCost: 11 },
+        { productId: p2, qty: 5, unitCost: 22 },
+      ],
+      recordExpense: true,
+      note: 'Palengke run',
+    });
+    expect(s10.products.find((p) => p.id === p1)!.stock).toBe(15);
+    expect(s10.products.find((p) => p.id === p1)!.cost).toBe(11);
+    expect(s10.products.find((p) => p.id === p2)!.stock).toBe(7);
+    expect(s10.expenses).toHaveLength(1);
+    expect(s10.expenses[0].amount).toBe(220);
+
+    const reportText = formatClosingReport({
+      storeName: 'Kobins Store',
+      branchName: 'Main',
+      dateLabel: 'Dec 29, 2026',
+      report: computeReport(s10, s10.settings.activeBranchId, '2020-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'),
+      drawer: computeDrawerSummary(s10, s10.settings.activeBranchId),
+      gcashToday: computeGCashSummary(s10, s10.settings.activeBranchId, '2020-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'),
+      gcashWallet: computeGCashWallet(s10, s10.settings.activeBranchId),
+      totalUtangOutstanding: 0,
+      stockSummary: computeStockSummary(s10.products),
+    });
+    expect(reportText).toContain('End-of-Day Closing Report');
+    expect(reportText).toContain('Expected GCash Balance');
+    expect(reportText).toContain('Total Store Stock: 22 units');
   });
 });

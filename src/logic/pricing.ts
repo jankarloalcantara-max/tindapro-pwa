@@ -1,4 +1,4 @@
-import { CartLine, WholesaleTier } from '../types';
+import { CartLine, Sale, WholesaleTier } from '../types';
 import { round2 } from '../utils/format';
 
 export function unitPrice(price: number, tiers: WholesaleTier[], qty: number): number {
@@ -32,4 +32,21 @@ export function cartTotals(lines: CartLine[], discount: number): CartTotals {
 
 export function calcChange(total: number, cashReceived: number): number {
   return round2(Math.max(0, cashReceived - total));
+}
+
+export function salePaymentSplit(
+  sale: Pick<Sale, 'paymentMethod' | 'total' | 'cashPaid' | 'gcashPaid' | 'utangPaid'>,
+): { cash: number; gcash: number; utang: number } {
+  if (sale.paymentMethod === 'split') {
+    return {
+      cash: round2(sale.cashPaid ?? 0),
+      gcash: round2(sale.gcashPaid ?? 0),
+      utang: round2(sale.utangPaid ?? 0),
+    };
+  }
+  return {
+    cash: sale.paymentMethod === 'cash' ? sale.total : 0,
+    gcash: sale.paymentMethod === 'gcash' ? sale.total : 0,
+    utang: sale.paymentMethod === 'utang' ? sale.total : 0,
+  };
 }

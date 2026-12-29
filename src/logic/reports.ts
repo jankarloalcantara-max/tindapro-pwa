@@ -1,5 +1,6 @@
 import { StoreState } from '../types';
 import { round2 } from '../utils/format';
+import { salePaymentSplit } from './pricing';
 
 export interface ReportData {
   revenue: number;
@@ -33,6 +34,7 @@ export function computeReport(
 
   let revenue = 0;
   let cogs = 0;
+  let utangCharged = 0;
   const byPayment: Record<string, number> = { cash: 0, gcash: 0, utang: 0 };
   const dailyMap = new Map<string, number>();
   const prodMap = new Map<string, { qty: number; revenue: number }>();
@@ -40,7 +42,11 @@ export function computeReport(
   for (const s of sales) {
     revenue += s.total;
     cogs += s.costTotal;
-    byPayment[s.paymentMethod] = round2((byPayment[s.paymentMethod] ?? 0) + s.total);
+    const split = salePaymentSplit(s);
+    byPayment.cash = round2((byPayment.cash ?? 0) + split.cash);
+    byPayment.gcash = round2((byPayment.gcash ?? 0) + split.gcash);
+    byPayment.utang = round2((byPayment.utang ?? 0) + split.utang);
+    utangCharged += split.utang;
     const dk = s.createdAt.slice(0, 10);
     dailyMap.set(dk, round2((dailyMap.get(dk) ?? 0) + s.total));
     for (const it of s.items) {
@@ -64,11 +70,6 @@ export function computeReport(
   }
   expenses = round2(expenses);
 
-  let utangCharged = round2(
-    sales
-      .filter((s) => s.paymentMethod === 'utang')
-      .reduce((acc, s) => acc + s.total, 0),
-  );
   let utangCollected = 0;
   for (const u of state.utangEntries) {
     if (u.branchId !== branchId || u.saleId !== null) continue;

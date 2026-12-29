@@ -5,8 +5,10 @@ import { computeDrawerSummary, DrawerSummary } from '../logic/cash';
 import { buildMarketList, MarketListItem } from '../logic/marketList';
 import {
   computeGCashSummary,
+  computeGCashWallet,
   computeStockSummary,
   GCashSummary,
+  GCashWalletSummary,
   getTopSellerIds,
   needsBackupReminder,
   StockSummary,
@@ -19,9 +21,11 @@ import {
   opAddCategory,
   opAddEService,
   opAddExpense,
+  opAddGCashMovement,
   opAddUser,
   opAddUtangEntry,
   opAdjustStock,
+  opBulkRestock,
   opCheckout,
   opCloseCashSession,
   opCompleteOnboarding,
@@ -30,6 +34,7 @@ import {
   opDeleteCustomer,
   opDeleteEService,
   opDeleteExpense,
+  opDeleteGCashMovement,
   opDeleteProduct,
   opDeleteSale,
   opDeleteStockMove,
@@ -39,6 +44,7 @@ import {
   opRenameBranch,
   opSaveCustomer,
   opSaveProduct,
+  opSetGCashBalance,
   opSwitchBranch,
   opUpdateSettings,
   opUpdateUser,
@@ -50,6 +56,7 @@ import {
   CashMovementType,
   Customer,
   EServiceKind,
+  GCashMovementType,
   PaymentMethod,
   Product,
   Sale,
@@ -85,6 +92,7 @@ interface StoreContextValue {
   drawerSummary: DrawerSummary;
   todayStats: { revenue: number; profit: number; count: number };
   todayGCash: GCashSummary;
+  gcashWallet: GCashWalletSummary;
   topSellerIds: number[];
   backupReminder: { show: boolean; daysAgo: number | null };
 
@@ -121,6 +129,11 @@ interface StoreContextValue {
     unitCost?: number;
     note?: string;
   }) => void;
+  bulkRestock: (p: {
+    items: Array<{ productId: number; qty: number; unitCost: number }>;
+    recordExpense?: boolean;
+    note?: string;
+  }) => void;
   findByBarcode: (code: string) => Product | null;
 
   checkout: (p: {
@@ -131,6 +144,7 @@ interface StoreContextValue {
     customerId?: number | null;
     dueDate?: string | null;
     note?: string;
+    split?: { cashTendered: number; gcashPaid: number };
   }) => Sale;
   voidSale: (saleId: number) => void;
   deleteProduct: (productId: number) => void;
@@ -170,6 +184,9 @@ interface StoreContextValue {
   openCashSession: (openingCash: number) => void;
   closeCashSession: (sessionId: number, countedCash: number) => void;
   addCashMovement: (p: { type: CashMovementType; amount: number; note?: string }) => void;
+  setGCashBalance: (balance: number) => void;
+  addGCashMovement: (p: { type: GCashMovementType; amount: number; note?: string }) => void;
+  deleteGCashMovement: (id: number) => void;
 
   getReport: (fromIso: string, toIso: string) => ReportData;
   getGCashSummary: (fromIso: string, toIso: string) => GCashSummary;
@@ -320,6 +337,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return computeGCashSummary(state, branchId, startIso, endIso);
   }, [state, branchId]);
 
+  const gcashWallet = useMemo(() => computeGCashWallet(state, branchId), [state, branchId]);
+
   const value: StoreContextValue = {
     ready,
     state,
@@ -338,6 +357,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     drawerSummary,
     todayStats,
     todayGCash,
+    gcashWallet,
     topSellerIds,
     backupReminder,
 
@@ -372,6 +392,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return id;
     },
     adjustStock: (p) => commit(opAdjustStock(state, currentUser, p)),
+    bulkRestock: (p) => commit(opBulkRestock(state, currentUser, p)),
     findByBarcode: (code) => {
       const clean = code.trim();
       if (!clean) return null;
@@ -419,6 +440,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     closeCashSession: (sessionId, countedCash) =>
       commit(opCloseCashSession(state, sessionId, countedCash)),
     addCashMovement: (p) => commit(opAddCashMovement(state, p)),
+    setGCashBalance: (balance) => commit(opSetGCashBalance(state, currentUser, balance)),
+    addGCashMovement: (p) => commit(opAddGCashMovement(state, currentUser, p)),
+    deleteGCashMovement: (id) => commit(opDeleteGCashMovement(state, currentUser, id)),
 
     getReport: (fromIso, toIso) => computeReport(state, branchId, fromIso, toIso),
     getGCashSummary: (fromIso, toIso) => computeGCashSummary(state, branchId, fromIso, toIso),

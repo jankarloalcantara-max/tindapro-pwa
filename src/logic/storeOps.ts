@@ -2,6 +2,7 @@ import {
   CartLine,
   CashMovementType,
   EServiceKind,
+  GCashMovementType,
   PaymentMethod,
   Sale,
   SaleItem,
@@ -13,7 +14,7 @@ import {
   WholesaleTier,
 } from '../types';
 import { hashPin, round2 } from '../utils/format';
-import { calcChange, cartTotals } from './pricing';
+import { calcChange, cartTotals, salePaymentSplit } from './pricing';
 
 export class UnauthorizedError extends Error {
   constructor(action: string) {
@@ -43,6 +44,7 @@ export function createEmptyState(): StoreState {
     expenses: [],
     cashSessions: [],
     cashMovements: [],
+    gcashMovements: [],
     eservices: [],
     stockMoves: [],
   };
@@ -239,24 +241,46 @@ export function opCheckout(
     customerId?: number | null;
     dueDate?: string | null;
     note?: string;
+    split?: { cashTendered: number; gcashPaid: number };
   },
 ): { state: StoreState; sale: Sale } {
   if (params.cart.length === 0) throw new Error('Cart is empty');
-  if (params.paymentMethod === 'utang' && !params.customerId) {
-    throw new Error('Select a customer for utang');
-  }
   const s = clone(prev);
   const now = new Date().toISOString();
   const branchId = s.settings.activeBranchId;
   const totals = cartTotals(params.cart, params.discount);
-  const change =
-    params.paymentMethod === 'cash' ? calcChange(totals.total, params.cashReceived) : 0;
-  const received =
-    params.paymentMethod === 'cash'
-      ? round2(params.cashReceived)
-      : params.paymentMethod === 'gcash'
-        ? totals.total
-        : 0;
+
+  let received = 0;
+  let change = 0;
+  let cashPaid: number | undefined;
+  let gcashPaid: number | undefined;
+  let utangPaid: number | undefined;
+  let saleCustomerId: number | null = null;
+
+  if (params.paymentMethod === 'split') {
+    const g = round2(Math.max(0, Math.min(totals.total, params.split?.gcashPaid ?? 0)));
+    const remAfterGcash = round2(Math.max(0, totals.total - g));
+    const tendered = round2(Math.max(0, params.split?.cashTendered ?? 0));
+    const c = round2(Math.min(remAfterGcash, tendered));
+    const u = round2(Math.max(0, remAfterGcash - c));
+    if (u > 0 && !params.customerId) {
+      throw new Error('Select a customer for remaining utang balance');
+    }
+    change = tendered > remAfterGcash ? round2(tendered - remAfterGcash) : 0;
+    received = tendered;
+    cashPaid = c;
+    gcashPaid = g;
+    utangPaid = u;
+    saleCustomerId = u > 0 ? (params.customerId ?? null) : null;
+  } else if (params.paymentMethod === 'utang') {
+    if (!params.customerId) throw new Error('Select a customer for utang');
+    saleCustomerId = params.customerId;
+  } else if (params.paymentMethod === 'gcash') {
+    received = totals.total;
+  } else {
+    change = calcChange(totals.total, params.cashReceived);
+    received = round2(params.cashReceived);
+  }
 
   const saleId = allocId(s);
   const items: SaleItem[] = [];
@@ -301,20 +325,29 @@ export function opCheckout(
     paymentMethod: params.paymentMethod,
     cashReceived: received,
     change,
-    customerId: params.paymentMethod === 'utang' ? (params.customerId ?? null) : null,
+    customerId: saleCustomerId,
     voided: false,
     items,
+    ...(params.paymentMethod === 'split'
+      ? { cashPaid, gcashPaid, utangPaid }
+      : {}),
   };
   s.sales.push(sale);
 
-  if (params.paymentMethod === 'utang' && params.customerId) {
+  const chargeAmount =
+    params.paymentMethod === 'utang'
+      ? totals.total
+      : params.paymentMethod === 'split'
+        ? (utangPaid ?? 0)
+        : 0;
+  if (chargeAmount > 0 && saleCustomerId) {
     s.utangEntries.push({
       id: allocId(s),
       branchId,
-      customerId: params.customerId,
+      customerId: saleCustomerId,
       createdAt: now,
       type: 'charge',
-      amount: totals.total,
+      amount: chargeAmount,
       saleId,
       dueDate: params.dueDate?.trim() ? params.dueDate.trim() : null,
       note: params.note?.trim() ? `Sale #${saleId} · ${params.note.trim()}` : `Sale #${saleId}`,
@@ -353,14 +386,15 @@ export function opVoidSale(
       });
     }
   }
-  if (sale.paymentMethod === 'utang' && sale.customerId !== null) {
+  const utangReversed = salePaymentSplit(sale).utang;
+  if (utangReversed > 0 && sale.customerId !== null) {
     s.utangEntries.push({
       id: allocId(s),
       branchId: sale.branchId,
       customerId: sale.customerId,
       createdAt: now,
       type: 'payment',
-      amount: sale.total,
+      amount: utangReversed,
       saleId,
       dueDate: null,
       note: `Void sale #${saleId}`,
@@ -725,6 +759,101 @@ export function opDeleteCashSession(
   requireOwner(actor, 'delete cash shifts');
   const s = clone(prev);
   s.cashSessions = s.cashSessions.filter((cs) => cs.id !== sessionId);
+  return s;
+}
+
+export function opSetGCashBalance(
+  prev: StoreState,
+  actor: StaffUser | null,
+  balance: number,
+): StoreState {
+  requireOwner(actor, 'update GCash balance');
+  const s = clone(prev);
+  s.settings.gcashOpeningBalance = round2(balance);
+  s.settings.gcashOpeningAt = new Date().toISOString();
+  return s;
+}
+
+export function opAddGCashMovement(
+  prev: StoreState,
+  actor: StaffUser | null,
+  params: { type: GCashMovementType; amount: number; note?: string },
+): StoreState {
+  requireOwner(actor, 'manage GCash wallet');
+  const s = clone(prev);
+  const list = s.gcashMovements ?? [];
+  list.push({
+    id: allocId(s),
+    branchId: s.settings.activeBranchId,
+    createdAt: new Date().toISOString(),
+    type: params.type,
+    amount: round2(params.amount),
+    note: (params.note ?? '').trim(),
+  });
+  s.gcashMovements = list;
+  return s;
+}
+
+export function opDeleteGCashMovement(
+  prev: StoreState,
+  actor: StaffUser | null,
+  id: number,
+): StoreState {
+  requireOwner(actor, 'manage GCash wallet');
+  const s = clone(prev);
+  s.gcashMovements = (s.gcashMovements ?? []).filter((m) => m.id !== id);
+  return s;
+}
+
+export function opBulkRestock(
+  prev: StoreState,
+  actor: StaffUser | null,
+  params: {
+    items: Array<{ productId: number; qty: number; unitCost: number }>;
+    recordExpense?: boolean;
+    note?: string;
+  },
+): StoreState {
+  requireOwner(actor, 'adjust stock');
+  const s = clone(prev);
+  const now = new Date().toISOString();
+  let totalCost = 0;
+  let appliedCount = 0;
+  const noteText = params.note?.trim() || 'Bulk restock';
+
+  for (const item of params.items) {
+    const qty = Number(item.qty) || 0;
+    if (qty <= 0) continue;
+    const prod = s.products.find((p) => p.id === item.productId);
+    if (!prod) continue;
+    const unitCost = round2(Number.isFinite(item.unitCost) ? item.unitCost : prod.cost);
+    prod.stock = Math.round((prod.stock + qty) * 10000) / 10000;
+    prod.cost = unitCost;
+    s.stockMoves.push({
+      id: allocId(s),
+      productId: prod.id,
+      createdAt: now,
+      qtyDelta: qty,
+      reason: 'restock',
+      unitCost,
+      note: noteText,
+    });
+    totalCost += qty * unitCost;
+    appliedCount += 1;
+  }
+
+  const roundedTotal = round2(totalCost);
+  if (params.recordExpense && roundedTotal > 0 && actor) {
+    s.expenses.push({
+      id: allocId(s),
+      branchId: s.settings.activeBranchId,
+      createdAt: now,
+      category: 'Restock / Supplies',
+      amount: roundedTotal,
+      note: params.note?.trim() || `Bulk restock (${appliedCount} items)`,
+      userId: actor.id,
+    });
+  }
   return s;
 }
 

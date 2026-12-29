@@ -1,5 +1,6 @@
 import { ArrowLeft, Printer, Share2, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { salePaymentSplit } from '../logic/pricing';
 import { formatReceiptText, printReceiptWindow, shareText } from '../logic/receipt';
 import { useStore } from '../store/StoreContext';
 import { Sale } from '../types';
@@ -99,6 +100,31 @@ export function SalesHistoryScreen({
               <span>Total</span>
               <span>{peso(selected.total)}</span>
             </div>
+            {selected.paymentMethod === 'split' && (() => {
+              const sp = salePaymentSplit(selected);
+              return (
+                <div style={{ marginTop: 4 }}>
+                  {sp.cash > 0 && (
+                    <div className="kv-row" style={{ fontSize: 13 }}>
+                      <span>Cash Paid</span>
+                      <span>{peso(sp.cash)}</span>
+                    </div>
+                  )}
+                  {sp.gcash > 0 && (
+                    <div className="kv-row" style={{ fontSize: 13 }}>
+                      <span>GCash Paid</span>
+                      <span>{peso(sp.gcash)}</span>
+                    </div>
+                  )}
+                  {sp.utang > 0 && (
+                    <div className="kv-row" style={{ fontSize: 13 }}>
+                      <span>Utang Balance</span>
+                      <span className="text-danger">{peso(sp.utang)}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="row" style={{ marginTop: 14 }}>
               <button
